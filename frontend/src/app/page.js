@@ -35,6 +35,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog-custom";
+import { activePeriodMonth } from "@/lib/utils";
+import { AssistantCard } from "@/components/AssistantCard";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
@@ -50,6 +52,10 @@ export default function Home() {
   });
   const [savings, setSavings] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [monthMissing, setMonthMissing] = useState(false);
+  const [monthsList, setMonthsList] = useState([]);
+  const [activeMonthObj, setActiveMonthObj] = useState(null);
+  const [activePeriod, setActivePeriod] = useState({ month: new Date().getMonth() + 1, year: new Date().getFullYear() });
   
   // Note Modal States
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
@@ -71,19 +77,27 @@ export default function Home() {
     try {
       // 1. Fetch Months to find current month budget ID
       const resMonths = await fetch(`${API_URL}/months`, { headers: getHeaders() });
+      if (!resMonths.ok) return; // mis. sesi kedaluwarsa (401) -> AuthWrapper mengarahkan ke login
       const months = await resMonths.json();
-      
-      const now = new Date();
-      const currentMonth = now.getMonth() + 1;
-      const currentYear = now.getFullYear();
+
+      // Bulan aktif mengikuti "Tanggal mulai periode" di Setting (mis. mulai tgl 25 -> bulan depan)
+      const [periodYear, periodMonth] = activePeriodMonth().split("-");
+      const currentMonth = parseInt(periodMonth, 10);
+      const currentYear = parseInt(periodYear, 10);
+      setActivePeriod({ month: currentMonth, year: currentYear });
       
       const activeMonth = months.find(m => m.month === currentMonth && m.year === currentYear);
+      setMonthMissing(!activeMonth);
+      setMonthsList(months);
+      setActiveMonthObj(activeMonth || null);
       
       if (activeMonth) {
         // 2. Fetch Dashboard Summary
         const resSum = await fetch(`${API_URL}/dashboard/${activeMonth.id}`, { headers: getHeaders() });
         const sumData = await resSum.json();
         setSummary(sumData);
+      } else {
+        setSummary({ total_income: 0, total_expense: 0, max_budget: 0, detail_kategori: [] });
       }
 
       // 3. Fetch Savings
@@ -175,10 +189,20 @@ export default function Home() {
     );
   }
 
-  const currentMonthName = new Date().toLocaleDateString('id-ID', { month: 'long' });
+  const currentMonthName = new Date(activePeriod.year, activePeriod.month - 1, 1).toLocaleDateString('id-ID', { month: 'long' });
 
   return (
     <div className="max-w-4xl mx-auto p-4 md:p-8 space-y-8 pb-24 text-foreground">
+
+      {/* ASISTEN KALIN */}
+      <AssistantCard
+        months={monthsList}
+        activeMonth={activeMonthObj}
+        period={activePeriod}
+        summary={summary}
+        savings={savings}
+        onChanged={fetchData}
+      />
       
       {/* SUMMARY CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -202,20 +226,22 @@ export default function Home() {
             rotate: true,
             color: "text-red-500"
           },
-          { 
-            title: "Total Budget", 
-            value: formatIDR(summary.max_budget), 
+          {
+            title: "Total Budget",
+            value: formatIDR(summary.max_budget),
             icon: CircleDollarSign,
-            color: "text-blue-500"
+            color: "text-accent",
+            sub: summary.total_savings > 0 ? `Ditabung ${formatIDR(summary.total_savings)} (di luar budget)` : null
           },
         ].map((item, i) => (
-          <Card key={i} className="border-primary/10 bg-card/40 backdrop-blur-md rounded-2xl overflow-hidden group hover:border-primary/30 transition-all">
+          <Card key={i} className="border-primary/10 bg-card/80 rounded-2xl overflow-hidden group hover:border-primary/30 transition-all">
             <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 p-4">
               <CardTitle className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{item.title}</CardTitle>
               <item.icon className={`w-4 h-4 ${item.color} ${item.rotate ? 'rotate-180' : ''}`} />
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <div className="text-xl font-bold">{item.value}</div>
+              {item.sub && <p className="text-[11px] text-accent font-semibold mt-1">{item.sub}</p>}
             </CardContent>
           </Card>
         ))}
@@ -225,7 +251,7 @@ export default function Home() {
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <PiggyBank className="text-primary w-5 h-5" />
+            <PiggyBank className="text-accent w-5 h-5" />
             Tabungan Impian
           </h2>
           <Button variant="ghost" size="sm" className="text-xs text-primary hover:bg-primary/10" onClick={() => router.push('/savings')}>
@@ -245,7 +271,7 @@ export default function Home() {
                 </div>
                 <div className="h-2 w-full bg-primary/10 rounded-full overflow-hidden">
                   <div 
-                    className="h-full bg-primary transition-all duration-1000" 
+                    className="h-full bg-gradient-to-r from-primary to-accent transition-all duration-1000" 
                     style={{ width: `${Math.min(s.progress_percentage, 100)}%` }}
                   ></div>
                 </div>

@@ -1,12 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getPeriodStartDay, setPeriodStartDay, activePeriodMonth } from "@/lib/utils";
+
+const MONTH_NAMES = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+];
+
+const periodLabel = (ym) => {
+  const [y, m] = ym.split("-");
+  return `${MONTH_NAMES[parseInt(m, 10) - 1]} ${y}`;
+};
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
@@ -15,7 +33,21 @@ export default function SettingPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [startDay, setStartDay] = useState("1");
+  const [activeYm, setActiveYm] = useState("");
   const router = useRouter();
+
+  useEffect(() => {
+    setStartDay(String(getPeriodStartDay()));
+    setActiveYm(activePeriodMonth());
+  }, []);
+
+  const handleStartDayChange = (val) => {
+    setStartDay(val);
+    setPeriodStartDay(val);
+    setActiveYm(activePeriodMonth());
+    toast.success(val === "1" ? "Periode mengikuti bulan kalender" : `Periode budget dimulai tiap tanggal ${val}`);
+  };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -58,8 +90,40 @@ export default function SettingPage() {
   return (
     <div className="container mx-auto p-4 max-w-2xl">
       <h1 className="text-3xl font-bold mb-6 text-primary">Pengaturan</h1>
+
+      <Card className="border-primary/20 bg-card/50 mb-6">
+        <CardHeader>
+          <CardTitle>Periode Budget</CardTitle>
+          <CardDescription>
+            Atur tanggal mulai periode, misalnya tanggal gajian. Mulai tanggal itu, Dashboard & Transaksi
+            otomatis memakai budget bulan berikutnya.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="space-y-2">
+            <Label>Tanggal mulai periode</Label>
+            <Select value={startDay} onValueChange={handleStartDayChange}>
+              <SelectTrigger className="bg-background/50 h-11 w-full sm:w-64">
+                <SelectValue placeholder="Pilih tanggal" />
+              </SelectTrigger>
+              <SelectContent className="bg-card border-primary/20 max-h-72">
+                <SelectItem value="1">Tanggal 1 (bulan kalender)</SelectItem>
+                {Array.from({ length: 27 }, (_, i) => i + 2).map((d) => (
+                  <SelectItem key={d} value={String(d)}>Tanggal {d}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {activeYm && (
+            <p className="text-xs text-muted-foreground">
+              Periode aktif hari ini: <b className="text-accent">{periodLabel(activeYm)}</b>
+              {startDay !== "1" && <> (tanggal {startDay} bulan lalu s/d tanggal {Number(startDay) - 1} bulan ini)</>}
+            </p>
+          )}
+        </CardContent>
+      </Card>
       
-      <Card className="border-primary/20 bg-card/50 backdrop-blur-sm">
+      <Card className="border-primary/20 bg-card/50">
         <CardHeader>
           <CardTitle>Ubah Password</CardTitle>
           <CardDescription>

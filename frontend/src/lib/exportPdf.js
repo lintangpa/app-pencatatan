@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable'; // Import as function
 
 export const exportPdf = (transactions, monthName, year) => {
-  const doc = new jsPDF();
+  const doc = new jsPDF({ compress: true });
   const pageWidth = doc.internal.pageSize.width || doc.internal.pageSize.getWidth();
   
   // Element abstrak di bagian paling atas (background header)
@@ -13,7 +13,7 @@ export const exportPdf = (transactions, monthName, year) => {
   // Header
   // Logo & Brand
   try {
-    doc.addImage('/hk.png', 'PNG', 14, 10, 8, 8);
+    doc.addImage('/hk.png', 'PNG', 14, 10, 8, 8, undefined, 'FAST');
   } catch (e) {
     console.error("Failed to load logo", e);
     // Fallback: draw a green square if image fails
@@ -50,7 +50,7 @@ export const exportPdf = (transactions, monthName, year) => {
   
   sortedTrans.forEach(t => {
     const date = new Date(t.transaction_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-    const desc = t.note || '-';
+    const desc = (t.is_savings ? '[Tabungan] ' : '') + (t.note || '-') + (t.is_reimbursed ? (t.reimburse_paid_at ? ' (Talangan - lunas)' : ' (Talangan - belum lunas)') : '');
     const cat = t.category_name || 'Tanpa Kategori';
     
     let debit = '-';
@@ -111,7 +111,8 @@ export const exportPdf = (transactions, monthName, year) => {
   });
   
   // Category Summary
-  const expenses = sortedTrans.filter(t => t.type === 'expense');
+  // Alokasi tabungan tidak dihitung sebagai pengeluaran budget
+  const expenses = sortedTrans.filter(t => t.type === 'expense' && !t.is_savings);
   const catSummary = {};
   expenses.forEach(t => {
     const cat = t.category_name || 'Tanpa Kategori';

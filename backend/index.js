@@ -119,6 +119,16 @@ const initDb = async () => {
         await addColumnIfNotExist('savings_histories', 'note', "TEXT");
         await addColumnIfNotExist('transactions', 'is_reimbursed', "TINYINT(1) DEFAULT 0");
         await addColumnIfNotExist('savings_histories', 'transaction_id', "INT NULL");
+        // Catatan sekarang milik masing-masing user (catatan lama tanpa pemilik tidak ditampilkan ke siapa pun)
+        await addColumnIfNotExist('notes', 'user_id', "INT NULL");
+        // Transaksi alokasi tabungan: tercatat & tersinkron, tapi tidak dihitung sebagai pengeluaran budget bulanan
+        const [savCol] = await db.query("SHOW COLUMNS FROM transactions LIKE 'is_savings'");
+        await addColumnIfNotExist('transactions', 'is_savings', "TINYINT(1) DEFAULT 0");
+        if (savCol.length === 0) {
+            await db.query('UPDATE transactions SET is_savings = 1 WHERE id IN (SELECT transaction_id FROM savings_histories WHERE transaction_id IS NOT NULL)');
+        }
+        // Talangan (kolom lama: is_reimbursed): reimburse_paid_at NULL -> "Belum lunas"; terisi -> "Lunas"
+        await addColumnIfNotExist('transactions', 'reimburse_paid_at', "DATETIME NULL");
 
 
         console.log('Database tables initialized');
@@ -129,6 +139,34 @@ const initDb = async () => {
 
 initDb();
 
+// Lama sesi login sebelum harus login ulang
+const SESSION_TTL_DAYS = parseInt(process.env.SESSION_TTL_DAYS, 10) || 30;
+
+// Tanggal hari ini (YYYY-MM-DD) dalam zona waktu WIB, bukan UTC,
+// agar transaksi yang dibuat jam 00:00-07:00 tidak tercatat di hari/bulan sebelumnya.
+const todayJakarta = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+// Pastikan month_budget milik user dan category_budget berada di month_budget tersebut
+const verifyMonthAndCategory = async (userId, monthId, categoryId) => {
+    const [rows] = await db.query(`
+        SELECT cb.id FROM category_budgets cb
+        JOIN month_budgets mb ON cb.month_budget_id = mb.id
+        WHERE cb.id = ? AND mb.id = ? AND mb.user_id = ?
+    `, [categoryId, monthId, userId]);
+    return rows.length > 0;
+};
+
+// Kembalikan saldo tabungan & hapus riwayat yang terhubung ke transaksi-transaksi ini
+// (dipanggil sebelum transaksi terhapus, termasuk yang terhapus lewat ON DELETE CASCADE)
+const revertSavingsForTransactions = async (transactionIds) => {
+    if (transactionIds.length === 0) return;
+    const [histories] = await db.query('SELECT * FROM savings_histories WHERE transaction_id IN (?)', [transactionIds]);
+    for (const history of histories) {
+        await db.query('UPDATE savings_goals SET current_amount = current_amount - ? WHERE id = ?', [parseFloat(history.amount_added) || 0, history.savings_goal_id]);
+    }
+    await db.query('DELETE FROM savings_histories WHERE transaction_id IN (?)', [transactionIds]);
+};
+
 // Middleware
 const authenticate = async (req, res, next) => {
     const token = req.headers.authorization;
@@ -136,8 +174,12 @@ const authenticate = async (req, res, next) => {
         return res.status(401).json({ message: "Token tidak ditemukan" });
     }
     try {
-        const [rows] = await db.query('SELECT user_id FROM sessions WHERE id = ?', [token]);
+        const [rows] = await db.query(
+            'SELECT user_id FROM sessions WHERE id = ? AND created_at > NOW() - INTERVAL ? DAY',
+            [token, SESSION_TTL_DAYS]
+        );
         if (rows.length === 0) {
+            await db.query('DELETE FROM sessions WHERE id = ?', [token]);
             return res.status(401).json({ message: "Sesi tidak valid atau telah kedaluwarsa" });
         }
         req.userId = rows[0].user_id;
@@ -148,40 +190,46 @@ const authenticate = async (req, res, next) => {
 };
 
 // Routes
-app.get('/api/notes', async (req, res) => {
+app.get('/api/notes', authenticate, async (req, res) => {
     try {
-        const [rows] = await db.query('SELECT * FROM notes ORDER BY created_at DESC');
+        const [rows] = await db.query('SELECT * FROM notes WHERE user_id = ? ORDER BY created_at DESC', [req.userId]);
         res.json(rows);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-app.post('/api/notes', async (req, res) => {
+app.post('/api/notes', authenticate, async (req, res) => {
     const { title, content } = req.body;
     try {
-        const [result] = await db.query('INSERT INTO notes (title, content) VALUES (?, ?)', [title, content]);
+        const [result] = await db.query('INSERT INTO notes (user_id, title, content) VALUES (?, ?, ?)', [req.userId, title, content]);
         res.status(201).json({ id: result.insertId, title, content });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-app.put('/api/notes/:id', async (req, res) => {
+app.put('/api/notes/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     const { title, content } = req.body;
     try {
-        await db.query('UPDATE notes SET title = ?, content = ? WHERE id = ?', [title, content, id]);
+        const [result] = await db.query('UPDATE notes SET title = ?, content = ? WHERE id = ? AND user_id = ?', [title, content, id, req.userId]);
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: "Catatan tidak ditemukan atau bukan milik Anda" });
+        }
         res.json({ message: 'Note updated' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-app.delete('/api/notes/:id', async (req, res) => {
+app.delete('/api/notes/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     try {
-        await db.query('DELETE FROM notes WHERE id = ?', [id]);
+        const [result] = await db.query('DELETE FROM notes WHERE id = ? AND user_id = ?', [id, req.userId]);
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: "Catatan tidak ditemukan atau bukan milik Anda" });
+        }
         res.json({ message: 'Note deleted' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -190,6 +238,9 @@ app.delete('/api/notes/:id', async (req, res) => {
 
 app.post('/api/register', async (req, res) => {
     const { username, password } = req.body;
+    if (!username || !password) {
+        return res.status(400).json({ message: "Username dan password wajib diisi" });
+    }
     try {
         const saltRounds = 10;
         const hashedPassword = await bcrypt.hash(password, saltRounds);
@@ -258,6 +309,8 @@ app.put('/api/users/change-password', authenticate, async (req, res) => {
         const saltRounds = 10;
         const hashedPassword = await bcrypt.hash(newPassword, saltRounds);
         await db.query('UPDATE users SET password = ? WHERE id = ?', [hashedPassword, req.userId]);
+        // Keluarkan sesi lain (perangkat lain) kecuali sesi yang sedang dipakai
+        await db.query('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [req.userId, req.headers.authorization]);
 
         res.json({ message: "Password berhasil diubah" });
     } catch (err) {
@@ -265,20 +318,33 @@ app.put('/api/users/change-password', authenticate, async (req, res) => {
     }
 });
 
+// Reset password hanya bisa dilakukan dengan kode reset rahasia (RESET_SECRET di .env).
+// Tanpa kode ini, siapa pun yang tahu username bisa mengambil alih akun.
 app.post('/api/users/reset-password', async (req, res) => {
-    const { username } = req.body;
+    const { username, reset_key } = req.body;
+    const secret = process.env.RESET_SECRET;
+    if (!secret) {
+        return res.status(403).json({ message: "Reset password dinonaktifkan. Hubungi admin." });
+    }
+    const keyBuf = Buffer.from(String(reset_key || ''));
+    const secretBuf = Buffer.from(secret);
+    if (keyBuf.length !== secretBuf.length || !crypto.timingSafeEqual(keyBuf, secretBuf)) {
+        return res.status(403).json({ message: "Kode reset salah" });
+    }
     try {
         const [rows] = await db.query('SELECT id FROM users WHERE username = ?', [username]);
         if (rows.length === 0) {
             return res.status(404).json({ message: "Username tidak ditemukan" });
         }
 
-        const defaultPassword = "halokalin";
+        // Password sementara acak, bukan password default yang sama untuk semua orang
+        const tempPassword = crypto.randomBytes(6).toString('base64url');
         const saltRounds = 10;
-        const hashedPassword = await bcrypt.hash(defaultPassword, saltRounds);
-        await db.query('UPDATE users SET password = ? WHERE username = ?', [hashedPassword, username]);
+        const hashedPassword = await bcrypt.hash(tempPassword, saltRounds);
+        await db.query('UPDATE users SET password = ? WHERE id = ?', [hashedPassword, rows[0].id]);
+        await db.query('DELETE FROM sessions WHERE user_id = ?', [rows[0].id]);
 
-        res.json({ message: "Password berhasil direset menjadi halokalin" });
+        res.json({ message: "Password berhasil direset", temp_password: tempPassword });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -304,6 +370,54 @@ app.post('/api/months', authenticate, async (req, res) => {
     }
 });
 
+// Buat budget bulan baru dengan menyalin budget & kategori dari bulan sumber.
+// Yang disalin adalah budget asli (tanpa tambahan dari transaksi pemasukan).
+app.post('/api/months/copy', authenticate, async (req, res) => {
+    const { month, year, source_month_id } = req.body;
+    const m = parseInt(month, 10);
+    const y = parseInt(year, 10);
+    if (!m || m < 1 || m > 12 || !y || !source_month_id) {
+        return res.status(400).json({ message: "Data tidak valid" });
+    }
+
+    const conn = await db.getConnection();
+    try {
+        const [srcRows] = await conn.query('SELECT * FROM month_budgets WHERE id = ? AND user_id = ?', [source_month_id, req.userId]);
+        if (srcRows.length === 0) {
+            return res.status(404).json({ message: "Bulan sumber tidak ditemukan" });
+        }
+        const [exists] = await conn.query('SELECT id FROM month_budgets WHERE user_id = ? AND month = ? AND year = ?', [req.userId, m, y]);
+        if (exists.length > 0) {
+            return res.status(409).json({ message: "Budget bulan ini sudah ada" });
+        }
+
+        const [cats] = await conn.query('SELECT id, name, budget_amount FROM category_budgets WHERE month_budget_id = ? ORDER BY created_at ASC', [source_month_id]);
+        const [incomes] = await conn.query(`
+            SELECT category_budget_id, SUM(amount) AS total FROM transactions
+            WHERE month_budget_id = ? AND user_id = ? AND type = 'income'
+            GROUP BY category_budget_id
+        `, [source_month_id, req.userId]);
+        const incomeByCat = Object.fromEntries(incomes.map(r => [r.category_budget_id, parseFloat(r.total) || 0]));
+        const totalIncome = Object.values(incomeByCat).reduce((a, b) => a + b, 0);
+        const baseMax = Math.max((parseFloat(srcRows[0].max_budget) || 0) - totalIncome, 0);
+
+        await conn.beginTransaction();
+        const [ins] = await conn.query('INSERT INTO month_budgets (user_id, month, year, max_budget) VALUES (?, ?, ?, ?)', [req.userId, m, y, baseMax]);
+        for (const c of cats) {
+            const base = Math.max((parseFloat(c.budget_amount) || 0) - (incomeByCat[c.id] || 0), 0);
+            await conn.query('INSERT INTO category_budgets (month_budget_id, name, budget_amount) VALUES (?, ?, ?)', [ins.insertId, c.name, base]);
+        }
+        await conn.commit();
+
+        res.status(201).json({ message: `Budget dibuat dengan ${cats.length} kategori`, id: ins.insertId, categories: cats.length });
+    } catch (err) {
+        await conn.rollback().catch(() => {});
+        res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
+    }
+});
+
 app.put('/api/months/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     const { month, year, max_budget } = req.body;
@@ -321,10 +435,16 @@ app.put('/api/months/:id', authenticate, async (req, res) => {
 app.delete('/api/months/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     try {
-        const [result] = await db.query('DELETE FROM month_budgets WHERE id = ? AND user_id = ?', [id, req.userId]);
-        if (result.affectedRows === 0) {
+        const [monthRows] = await db.query('SELECT id FROM month_budgets WHERE id = ? AND user_id = ?', [id, req.userId]);
+        if (monthRows.length === 0) {
             return res.status(404).json({ message: "Budget tidak ditemukan atau bukan milik Anda" });
         }
+
+        // Transaksi bulan ini akan ikut terhapus (CASCADE) -> sinkronkan dulu tabungan yang terhubung
+        const [transactions] = await db.query('SELECT id FROM transactions WHERE month_budget_id = ? AND user_id = ?', [id, req.userId]);
+        await revertSavingsForTransactions(transactions.map(t => t.id));
+
+        await db.query('DELETE FROM month_budgets WHERE id = ? AND user_id = ?', [id, req.userId]);
         res.json({ message: "Budget bulanan berhasil dihapus" });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -361,17 +481,24 @@ app.post('/api/months/:monthId/categories', authenticate, async (req, res) => {
             return res.status(400).json({ message: "Nominal budget tidak valid untuk dimasukkan ke savings" });
         }
 
+        if (isAddToSavings && savings_goal_id) {
+            const [goalRows] = await db.query('SELECT id FROM savings_goals WHERE id = ? AND user_id = ?', [savings_goal_id, req.userId]);
+            if (goalRows.length === 0) {
+                return res.status(404).json({ message: "Target tabungan tidak ditemukan" });
+            }
+        }
+
         const [catResult] = await db.query('INSERT INTO category_budgets (month_budget_id, name, budget_amount) VALUES (?, ?, ?)', [monthId, name, budget_amount]);
 
         if (isAddToSavings) {
             const categoryId = catResult.insertId;
-            const transactionDate = new Date().toISOString().split('T')[0];
+            const transactionDate = todayJakarta();
             const note = `Alokasi savings dari : ${name}`;
 
             // Create expense transaction
             const [transResult] = await db.query(`
-                INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed, is_savings)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
             `, [req.userId, monthId, categoryId, 'expense', budget_amount, transactionDate, note, 0]);
             const transId = transResult.insertId;
 
@@ -399,7 +526,7 @@ app.post('/api/months/:monthId/categories', authenticate, async (req, res) => {
 
 app.put('/api/categories/:id', authenticate, async (req, res) => {
     const { id } = req.params;
-    const { name, budget_amount } = req.body;
+    const { name, budget_amount, isAddToSavings, savings_goal_id } = req.body;
     try {
         // Verify ownership through month_budgets
         const [rows] = await db.query(`
@@ -412,7 +539,77 @@ app.put('/api/categories/:id', authenticate, async (req, res) => {
             return res.status(404).json({ message: "Kategori tidak ditemukan atau bukan milik Anda" });
         }
 
+        const oldCat = rows[0];
+        const newBudget = parseFloat(budget_amount) || 0;
+
+        // Validasi savings dulu sebelum menyimpan apa pun, agar tidak terjadi update setengah jalan
+        if (isAddToSavings) {
+            if (!newBudget || newBudget <= 0) {
+                return res.status(400).json({ message: "Nominal budget tidak valid untuk dimasukkan ke savings" });
+            }
+            if (!savings_goal_id) {
+                return res.status(400).json({ message: "Pilih target tabungan terlebih dahulu" });
+            }
+
+            // Pastikan savings goal milik user
+            const [goalRows] = await db.query('SELECT id FROM savings_goals WHERE id = ? AND user_id = ?', [savings_goal_id, req.userId]);
+            if (goalRows.length === 0) {
+                return res.status(404).json({ message: "Target tabungan tidak ditemukan" });
+            }
+        }
+
         await db.query('UPDATE category_budgets SET name = ?, budget_amount = ? WHERE id = ?', [name, budget_amount, id]);
+
+        // Sinkronisasi savings saat checklist "Masukkan ke dalam Savings?" dicentang pada mode edit,
+        // perilakunya disamakan seperti saat tambah kategori.
+        if (isAddToSavings) {
+            const note = `Alokasi savings dari : ${name}`;
+            const [linkedTxs] = await db.query(
+                "SELECT * FROM transactions WHERE category_budget_id = ? AND note LIKE 'Alokasi savings%' ORDER BY created_at ASC",
+                [id]
+            );
+
+            if (linkedTxs.length === 0) {
+                // Belum ada alokasi savings -> buatkan seperti flow tambah kategori
+                const transactionDate = todayJakarta();
+                const [transResult] = await db.query(`
+                    INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed, is_savings)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                `, [req.userId, oldCat.month_budget_id, id, 'expense', newBudget, transactionDate, note, 0]);
+                const transId = transResult.insertId;
+                await db.query('INSERT INTO savings_histories (savings_goal_id, amount_added, type, note, transaction_id) VALUES (?, ?, ?, ?, ?)', [savings_goal_id, newBudget, 'nabung', note, transId]);
+                await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ? AND user_id = ?', [newBudget, savings_goal_id, req.userId]);
+            } else {
+                // Sudah ada -> perbarui nominal & relasi agar selaras dengan budget terbaru
+                const linkedTx = linkedTxs[0];
+                const oldTxAmount = parseFloat(linkedTx.amount) || 0;
+                const diff = newBudget - oldTxAmount;
+
+                await db.query('UPDATE transactions SET amount = ?, note = ?, is_savings = 1 WHERE id = ?', [newBudget, note, linkedTx.id]);
+
+                const [historyRows] = await db.query('SELECT * FROM savings_histories WHERE transaction_id = ?', [linkedTx.id]);
+                if (historyRows.length > 0) {
+                    const history = historyRows[0];
+                    const oldGoalId = history.savings_goal_id;
+                    if (String(oldGoalId) !== String(savings_goal_id)) {
+                        const oldAmount = parseFloat(history.amount_added) || 0;
+                        await db.query('UPDATE savings_goals SET current_amount = current_amount - ? WHERE id = ?', [oldAmount, oldGoalId]);
+                        await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [newBudget, savings_goal_id]);
+                        await db.query('UPDATE savings_histories SET savings_goal_id = ?, amount_added = ?, note = ? WHERE transaction_id = ?', [savings_goal_id, newBudget, note, linkedTx.id]);
+                    } else if (diff !== 0) {
+                        await db.query('UPDATE savings_histories SET amount_added = ?, note = ? WHERE transaction_id = ?', [newBudget, note, linkedTx.id]);
+                        await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [diff, oldGoalId]);
+                    } else {
+                        await db.query('UPDATE savings_histories SET note = ? WHERE transaction_id = ?', [note, linkedTx.id]);
+                    }
+                } else {
+                    // Transaksi alokasi ada tapi riwayatnya hilang -> buatkan ulang riwayatnya
+                    await db.query('INSERT INTO savings_histories (savings_goal_id, amount_added, type, note, transaction_id) VALUES (?, ?, ?, ?, ?)', [savings_goal_id, newBudget, 'nabung', note, linkedTx.id]);
+                    await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ? AND user_id = ?', [newBudget, savings_goal_id, req.userId]);
+                }
+            }
+        }
+
         res.json({ message: "Kategori budget berhasil diubah" });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -430,6 +627,18 @@ app.delete('/api/categories/:id', authenticate, async (req, res) => {
 
         if (rows.length === 0) {
             return res.status(404).json({ message: "Kategori tidak ditemukan atau bukan milik Anda" });
+        }
+
+        // Transaksi kategori ini akan ikut terhapus (CASCADE) -> sinkronkan tabungan yang terhubung
+        const [transactions] = await db.query('SELECT id, type, amount FROM transactions WHERE category_budget_id = ?', [id]);
+        await revertSavingsForTransactions(transactions.map(t => t.id));
+
+        // Pemasukan di kategori ini dulu menambah max_budget bulan -> kurangi kembali
+        const totalIncome = transactions
+            .filter(t => t.type === 'income')
+            .reduce((acc, t) => acc + (parseFloat(t.amount) || 0), 0);
+        if (totalIncome > 0) {
+            await db.query('UPDATE month_budgets SET max_budget = max_budget - ? WHERE id = ? AND user_id = ?', [totalIncome, rows[0].month_budget_id, req.userId]);
         }
 
         await db.query('DELETE FROM category_budgets WHERE id = ?', [id]);
@@ -480,13 +689,89 @@ app.post('/api/transactions', authenticate, async (req, res) => {
     }
 
     try {
+        if (!(await verifyMonthAndCategory(req.userId, month_budget_id, category_budget_id))) {
+            return res.status(404).json({ message: "Bulan atau kategori tidak ditemukan atau bukan milik Anda" });
+        }
+
         await db.query(`
             INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `, [req.userId, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed ? 1 : 0]);
+
+        if (type === 'income') {
+            await db.query(`
+                UPDATE category_budgets 
+                SET budget_amount = budget_amount + ? 
+                WHERE id = ? AND month_budget_id = ?
+            `, [amount, category_budget_id, month_budget_id]);
+
+            await db.query(`
+                UPDATE month_budgets 
+                SET max_budget = max_budget + ? 
+                WHERE id = ? AND user_id = ?
+            `, [amount, month_budget_id, req.userId]);
+        }
+
         res.status(201).json({ message: "Transaksi berhasil dicatat" });
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// Simpan banyak transaksi pengeluaran sekaligus (dipakai fitur Scan Nota).
+// Semua item masuk atau tidak sama sekali (pakai DB transaction).
+app.post('/api/transactions/bulk', authenticate, async (req, res) => {
+    const { month_budget_id, transaction_date, is_reimbursed, items } = req.body;
+    // Tipe untuk semua item (Scan bukti transfer bisa berupa pemasukan). Default: pengeluaran.
+    const type = req.body.type === 'income' ? 'income' : 'expense';
+
+    if (!month_budget_id || !transaction_date || !Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ message: "Data tidak valid" });
+    }
+    if (items.length > 200) {
+        return res.status(400).json({ message: "Maksimal 200 item sekali simpan" });
+    }
+    for (const item of items) {
+        const amount = parseFloat(item.amount);
+        if (!item.category_budget_id || !amount || amount <= 0) {
+            return res.status(400).json({ message: "Setiap item wajib punya kategori dan nominal lebih dari 0" });
+        }
+    }
+
+    const conn = await db.getConnection();
+    try {
+        // Semua kategori harus milik user dan berada di bulan yang dipilih
+        const categoryIds = [...new Set(items.map(i => Number(i.category_budget_id)))];
+        const [validCats] = await conn.query(`
+            SELECT cb.id FROM category_budgets cb
+            JOIN month_budgets mb ON cb.month_budget_id = mb.id
+            WHERE cb.id IN (?) AND mb.id = ? AND mb.user_id = ?
+        `, [categoryIds, month_budget_id, req.userId]);
+        if (validCats.length !== categoryIds.length) {
+            return res.status(404).json({ message: "Bulan atau kategori tidak ditemukan atau bukan milik Anda" });
+        }
+
+        await conn.beginTransaction();
+        for (const item of items) {
+            const amount = parseFloat(item.amount);
+            await conn.query(`
+                INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `, [req.userId, month_budget_id, item.category_budget_id, type, amount, transaction_date, (item.note || '').slice(0, 1000), is_reimbursed ? 1 : 0]);
+            // Pemasukan menambah budget kategori & bulan (sama seperti catat satu per satu)
+            if (type === 'income') {
+                await conn.query('UPDATE category_budgets SET budget_amount = budget_amount + ? WHERE id = ?', [amount, item.category_budget_id]);
+                await conn.query('UPDATE month_budgets SET max_budget = max_budget + ? WHERE id = ? AND user_id = ?', [amount, month_budget_id, req.userId]);
+            }
+        }
+        await conn.commit();
+
+        res.status(201).json({ message: `${items.length} transaksi berhasil dicatat`, count: items.length });
+    } catch (err) {
+        await conn.rollback().catch(() => {});
+        res.status(500).json({ error: err.message });
+    } finally {
+        conn.release();
     }
 });
 
@@ -494,12 +779,12 @@ app.put('/api/transactions/clear-reimburse/:monthId', authenticate, async (req, 
     const { monthId } = req.params;
     try {
         const [result] = await db.query(`
-            UPDATE transactions 
-            SET is_reimbursed = 0 
-            WHERE user_id = ? AND month_budget_id = ? AND is_reimbursed = 1
+            UPDATE transactions
+            SET reimburse_paid_at = NOW()
+            WHERE user_id = ? AND month_budget_id = ? AND is_reimbursed = 1 AND reimburse_paid_at IS NULL
         `, [req.userId, monthId]);
 
-        res.json({ message: "Semua status reimburse bulan ini berhasil diselesaikan" });
+        res.json({ message: "Semua talangan bulan ini ditandai lunas", count: result.affectedRows });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -507,7 +792,7 @@ app.put('/api/transactions/clear-reimburse/:monthId', authenticate, async (req, 
 
 app.put('/api/transactions/:id', authenticate, async (req, res) => {
     const { id } = req.params;
-    const { month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed } = req.body;
+    const { month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed, reimburse_paid } = req.body;
 
     if (!amount || amount <= 0 || !['income', 'expense'].includes(type)) {
         return res.status(400).json({ message: "Data tidak valid" });
@@ -521,11 +806,47 @@ app.put('/api/transactions/:id', authenticate, async (req, res) => {
         }
         const oldTrans = oldTransRows[0];
 
+        if (!(await verifyMonthAndCategory(req.userId, month_budget_id, category_budget_id))) {
+            return res.status(404).json({ message: "Bulan atau kategori tidak ditemukan atau bukan milik Anda" });
+        }
+
         const [result] = await db.query(`
-            UPDATE transactions 
-            SET month_budget_id = ?, category_budget_id = ?, type = ?, amount = ?, transaction_date = ?, note = ?, is_reimbursed = ?
+            UPDATE transactions
+            SET month_budget_id = ?, category_budget_id = ?, type = ?, amount = ?, transaction_date = ?, note = ?, is_reimbursed = ?,
+                reimburse_paid_at = CASE WHEN ? = 0 OR ? = 0 THEN NULL ELSE COALESCE(reimburse_paid_at, NOW()) END
             WHERE id = ? AND user_id = ?
-        `, [month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed ? 1 : 0, id, req.userId]);
+        `, [month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed ? 1 : 0,
+            is_reimbursed ? 1 : 0, reimburse_paid ? 1 : 0, id, req.userId]);
+
+        // Revert budgets of the old transaction if it was of type 'income'
+        if (oldTrans.type === 'income') {
+            await db.query(`
+                UPDATE category_budgets 
+                SET budget_amount = budget_amount - ? 
+                WHERE id = ?
+            `, [oldTrans.amount, oldTrans.category_budget_id]);
+
+            await db.query(`
+                UPDATE month_budgets 
+                SET max_budget = max_budget - ? 
+                WHERE id = ? AND user_id = ?
+            `, [oldTrans.amount, oldTrans.month_budget_id, req.userId]);
+        }
+
+        // Apply budgets of the new transaction if it is of type 'income'
+        if (type === 'income') {
+            await db.query(`
+                UPDATE category_budgets 
+                SET budget_amount = budget_amount + ? 
+                WHERE id = ?
+            `, [amount, category_budget_id]);
+
+            await db.query(`
+                UPDATE month_budgets 
+                SET max_budget = max_budget + ? 
+                WHERE id = ? AND user_id = ?
+            `, [amount, month_budget_id, req.userId]);
+        }
 
         // Sync with savings if this transaction is linked
         const [historyRows] = await db.query('SELECT * FROM savings_histories WHERE transaction_id = ?', [id]);
@@ -551,6 +872,13 @@ app.put('/api/transactions/:id', authenticate, async (req, res) => {
 app.delete('/api/transactions/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     try {
+        // Find existing transaction to check type, amount, category, and month
+        const [oldTransRows] = await db.query('SELECT * FROM transactions WHERE id = ? AND user_id = ?', [id, req.userId]);
+        if (oldTransRows.length === 0) {
+            return res.status(404).json({ message: "Transaksi tidak ditemukan atau bukan milik Anda" });
+        }
+        const oldTrans = oldTransRows[0];
+
         // Check if there is a linked savings history
         const [historyRows] = await db.query('SELECT * FROM savings_histories WHERE transaction_id = ?', [id]);
         
@@ -568,6 +896,21 @@ app.delete('/api/transactions/:id', authenticate, async (req, res) => {
 
             // Update savings goal
             await db.query('UPDATE savings_goals SET current_amount = current_amount - ? WHERE id = ?', [amount, history.savings_goal_id]);
+        }
+
+        // Subtract from budget if type was income
+        if (oldTrans.type === 'income') {
+            await db.query(`
+                UPDATE category_budgets 
+                SET budget_amount = budget_amount - ? 
+                WHERE id = ?
+            `, [oldTrans.amount, oldTrans.category_budget_id]);
+
+            await db.query(`
+                UPDATE month_budgets 
+                SET max_budget = max_budget - ? 
+                WHERE id = ? AND user_id = ?
+            `, [oldTrans.amount, oldTrans.month_budget_id, req.userId]);
         }
 
         res.json({ message: "Transaksi berhasil dihapus" });
@@ -592,17 +935,20 @@ app.get('/api/dashboard/:monthId', authenticate, async (req, res) => {
         const [transSummary] = await db.query(`
             SELECT 
                 SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) AS total_income,
-                SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) AS total_expense
-            FROM transactions 
+                SUM(CASE WHEN type = 'expense' AND is_savings = 0 THEN amount ELSE 0 END) AS total_expense,
+                SUM(CASE WHEN type = 'expense' AND is_savings = 1 THEN amount ELSE 0 END) AS total_savings
+            FROM transactions  
             WHERE month_budget_id = ? AND user_id = ?
         `, [monthId, req.userId]);
 
         const total_income = parseFloat(transSummary[0].total_income || 0);
         const total_expense = parseFloat(transSummary[0].total_expense || 0);
+        // Alokasi ke tabungan dicatat terpisah dan tidak mengurangi sisa budget bulanan
+        const total_savings = parseFloat(transSummary[0].total_savings || 0);
 
         // Langkah 3: Kalkulasi Sisa Budget & Progress
         const sisa_budget = max_budget - total_expense;
-        const progress_percentage = (total_expense / max_budget) * 100;
+        const progress_percentage = max_budget > 0 ? (total_expense / max_budget) * 100 : 0;
 
         // Langkah 4: Hitung Pengeluaran per Kategori
         const [detail_kategori] = await db.query(`
@@ -610,7 +956,8 @@ app.get('/api/dashboard/:monthId', authenticate, async (req, res) => {
                 cb.id, 
                 cb.name, 
                 cb.budget_amount,
-                COALESCE(SUM(t.amount), 0) AS total_spent
+                COALESCE(SUM(CASE WHEN t.is_savings = 0 THEN t.amount ELSE 0 END), 0) AS total_spent,
+                COALESCE(SUM(CASE WHEN t.is_savings = 1 THEN t.amount ELSE 0 END), 0) AS total_saved
             FROM category_budgets cb
             LEFT JOIN transactions t ON cb.id = t.category_budget_id AND t.type = 'expense'
             WHERE cb.month_budget_id = ?
@@ -631,6 +978,7 @@ app.get('/api/dashboard/:monthId', authenticate, async (req, res) => {
             max_budget,
             total_income,
             total_expense,
+            total_savings,
             sisa_budget,
             progress_percentage,
             kategori_terboros,
@@ -638,7 +986,8 @@ app.get('/api/dashboard/:monthId', authenticate, async (req, res) => {
             detail_kategori: detail_kategori.map(cat => ({
                 ...cat,
                 budget_amount: parseFloat(cat.budget_amount),
-                total_spent: parseFloat(cat.total_spent)
+                total_spent: parseFloat(cat.total_spent),
+                total_saved: parseFloat(cat.total_saved)
             }))
         });
 
@@ -655,7 +1004,9 @@ app.get('/api/savings', authenticate, async (req, res) => {
             ...item,
             target_amount: parseFloat(item.target_amount),
             current_amount: parseFloat(item.current_amount),
-            progress_percentage: (parseFloat(item.current_amount) / parseFloat(item.target_amount)) * 100
+            progress_percentage: parseFloat(item.target_amount) > 0
+                ? (parseFloat(item.current_amount) / parseFloat(item.target_amount)) * 100
+                : 0
         }));
         res.json(savings);
     } catch (err) {
@@ -687,9 +1038,12 @@ app.put('/api/savings/:id', authenticate, async (req, res) => {
     }
 });
 
+// Tanggal riwayat tabungan (YYYY-MM-DD) dari user; jam diisi jam saat ini
+const isValidDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s).getTime());
+
 app.post('/api/savings/:id/add', authenticate, async (req, res) => {
     const { id } = req.params;
-    const { amount_added, note } = req.body;
+    const { amount_added, note, history_date } = req.body;
     try {
         // 1. Validasi kepemilikan
         const [rows] = await db.query('SELECT * FROM savings_goals WHERE id = ? AND user_id = ?', [id, req.userId]);
@@ -700,7 +1054,11 @@ app.post('/api/savings/:id/add', authenticate, async (req, res) => {
         const type = amount_added >= 0 ? 'nabung' : 'tarik';
 
         // 2. Insert riwayat
-        await db.query('INSERT INTO savings_histories (savings_goal_id, amount_added, type, note) VALUES (?, ?, ?, ?)', [id, amount_added, type, note]);
+        if (isValidDate(history_date)) {
+            await db.query("INSERT INTO savings_histories (savings_goal_id, amount_added, type, note, created_at) VALUES (?, ?, ?, ?, TIMESTAMP(?, CURTIME()))", [id, amount_added, type, note, history_date]);
+        } else {
+            await db.query('INSERT INTO savings_histories (savings_goal_id, amount_added, type, note) VALUES (?, ?, ?, ?)', [id, amount_added, type, note]);
+        }
 
         // 3. Update total di tabel utama (Atomic Update)
         await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [amount_added, id]);
@@ -744,11 +1102,21 @@ app.put('/api/savings/:id/complete', authenticate, async (req, res) => {
 app.delete('/api/savings/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     try {
-        const [result] = await db.query('DELETE FROM savings_goals WHERE id = ? AND user_id = ?', [id, req.userId]);
-        if (result.affectedRows === 0) {
+        const [goalRows] = await db.query('SELECT id FROM savings_goals WHERE id = ? AND user_id = ?', [id, req.userId]);
+        if (goalRows.length === 0) {
             return res.status(404).json({ message: "Goal tidak ditemukan atau bukan milik Anda" });
         }
-        res.json({ message: "Goal berhasil dihapus" });
+
+        // Transaksi "Alokasi savings" yang terhubung ke goal ini ikut dihapus,
+        // supaya tidak tertinggal sebagai pengeluaran tanpa tujuan.
+        const [linked] = await db.query('SELECT transaction_id FROM savings_histories WHERE savings_goal_id = ? AND transaction_id IS NOT NULL', [id]);
+        const transactionIds = linked.map(h => h.transaction_id);
+        if (transactionIds.length > 0) {
+            await db.query('DELETE FROM transactions WHERE id IN (?) AND user_id = ?', [transactionIds, req.userId]);
+        }
+
+        await db.query('DELETE FROM savings_goals WHERE id = ? AND user_id = ?', [id, req.userId]);
+        res.json({ message: "Goal berhasil dihapus", deleted_transactions: transactionIds.length });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -757,7 +1125,7 @@ app.delete('/api/savings/:id', authenticate, async (req, res) => {
 // Savings Histories Routes
 app.put('/api/savings-history/:id', authenticate, async (req, res) => {
     const { id } = req.params;
-    const { amount_added, note, type } = req.body;
+    const { amount_added, note, type, history_date } = req.body;
     try {
         const [rows] = await db.query('SELECT * FROM savings_histories WHERE id = ?', [id]);
         if (rows.length === 0) {
@@ -775,6 +1143,13 @@ app.put('/api/savings-history/:id', authenticate, async (req, res) => {
         const selisih = newAmount - oldAmount;
 
         await db.query('UPDATE savings_histories SET amount_added = ?, note = ?, type = ? WHERE id = ?', [newAmount, note, type || oldHistory.type, id]);
+        if (isValidDate(history_date)) {
+            // ganti tanggalnya saja, jam tetap
+            await db.query('UPDATE savings_histories SET created_at = TIMESTAMP(?, TIME(created_at)) WHERE id = ?', [history_date, id]);
+            if (oldHistory.transaction_id) {
+                await db.query('UPDATE transactions SET transaction_date = ? WHERE id = ? AND user_id = ?', [history_date, oldHistory.transaction_id, req.userId]);
+            }
+        }
 
         await db.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [selisih, oldHistory.savings_goal_id]);
 

@@ -1,109 +1,120 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+// Halaman info: reset password dilakukan oleh admin (form reset ada di /admin/reset).
+import { useState } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { toast } from "sonner";
-import { Eye, EyeOff } from "lucide-react";
+import { Mail, MessageCircle, User, Copy, Check } from "lucide-react";
+import { AuthShell, authInputClass, authButtonClass } from "@/components/AuthShell";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
+// Kontak admin, diatur di frontend/.env.local:
+//   NEXT_PUBLIC_ADMIN_EMAIL=alamat@email.com
+//   NEXT_PUBLIC_ADMIN_WHATSAPP=6281234567890   (opsional, format internasional tanpa +)
+const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "").trim();
+const ADMIN_WHATSAPP = (process.env.NEXT_PUBLIC_ADMIN_WHATSAPP || "").replace(/\D/g, "");
 
 export default function ForgotPasswordPage() {
   const [username, setUsername] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [showUsername, setShowUsername] = useState(false);
-  const router = useRouter();
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "auto";
-    };
-  }, []);
+  const subject = "Reset password HaloKalin";
+  const body = `Halo admin,\n\nSaya lupa password akun HaloKalin.\nUsername saya: ${username.trim() || "(isi username)"}\n\nTerima kasih.`;
+  const mailLink = ADMIN_EMAIL
+    ? `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    : null;
+  const waLink = ADMIN_WHATSAPP
+    ? `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(`Halo admin, saya lupa password akun HaloKalin. Username saya: ${username.trim()}`)}`
+    : null;
 
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-
+  const copyEmail = async () => {
     try {
-      const res = await fetch(`${API_URL}/users/reset-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username }),
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        toast.success("Password Berhasil Direset", {
-          description: "Password default Anda adalah: halokalin"
-        });
-        setTimeout(() => {
-          router.push("/login");
-        }, 3000);
-      } else {
-        toast.error(data.message || "Gagal mereset password");
-      }
-    } catch (err) {
-      toast.error("Terjadi kesalahan koneksi ke server");
-    } finally {
-      setLoading(false);
+      await navigator.clipboard.writeText(ADMIN_EMAIL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard tidak tersedia
     }
   };
 
   return (
-    <div className="flex h-screen w-full items-center justify-center p-4 overflow-hidden fixed inset-0">
-      <Card className="w-full max-w-sm border-primary/20 bg-card/50 backdrop-blur-sm">
-        <CardHeader className="space-y-1">
-          <div className="flex justify-center mb-2">
-            <img src="/hk.png" alt="Logo" className="w-12 h-12 rounded-lg object-cover" />
+    <AuthShell
+      title="Lupa Password"
+      subtitle="Password direset oleh admin demi keamanan akunmu."
+      mood={username ? "happy" : "worried"}
+      bubble={username ? "Oke, tinggal kirim ke admin ya!" : "Waduh, lupa password? Tenang, admin bisa bantu."}
+      brandTitle="Akunmu tetap aman."
+      brandText="Reset password selalu lewat admin, jadi tidak ada yang bisa mengambil alih akunmu."
+      footer={
+        <>
+          Ingat password?{" "}
+          <Link href="/login" className="text-primary hover:underline font-semibold">
+            Masuk di sini
+          </Link>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <ol className="text-sm text-muted-foreground space-y-2 list-decimal pl-5">
+          <li>Kirim <b className="text-foreground">username</b> kamu ke admin.</li>
+          <li>Admin akan membalas dengan <b className="text-foreground">password sementara</b>.</li>
+          <li>Masuk dengan password itu, lalu segera ganti di menu <b className="text-foreground">Setting</b>.</li>
+        </ol>
+
+        <div className="space-y-2">
+          <Label htmlFor="username">Username kamu</Label>
+          <div className="relative">
+            <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              id="username"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              placeholder="Supaya langsung terisi di pesan"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className={authInputClass}
+            />
           </div>
-          <CardTitle className="text-2xl font-bold text-center">Lupa Password</CardTitle>
-          <CardDescription className="text-center">
-            Masukkan username Anda untuk mereset password.
-          </CardDescription>
-        </CardHeader>
-        <form onSubmit={handleResetPassword}>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <div className="relative">
-                <Input
-                  id="username"
-                  type={showUsername ? "text" : "password"}
-                  placeholder="Masukkan username Anda"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  className="bg-background/50 pr-10 [&::-ms-reveal]:hidden"
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowUsername(!showUsername)}
-                >
-                  {showUsername ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+        </div>
+
+        {mailLink && (
+          <div className="space-y-2">
+            <a href={mailLink} className="block">
+              <Button type="button" className={authButtonClass}>
+                <Mail className="w-4 h-4 mr-2" /> Kirim Email ke Admin
+              </Button>
+            </a>
+            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <span>{ADMIN_EMAIL}</span>
+              <button
+                type="button"
+                onClick={copyEmail}
+                aria-label="Salin alamat email admin"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-muted text-primary font-semibold"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? "Tersalin" : "Salin"}
+              </button>
             </div>
-          </CardContent>
-          <CardFooter className="flex flex-col space-y-4">
-            <Button type="submit" className="w-full font-bold" disabled={loading}>
-              {loading ? "Memproses..." : "Reset Password"}
+          </div>
+        )}
+
+        {waLink && (
+          <a href={waLink} target="_blank" rel="noopener noreferrer" className="block">
+            <Button type="button" variant="outline" className="w-full h-12 rounded-xl font-semibold border-primary/30">
+              <MessageCircle className="w-4 h-4 mr-2" /> Hubungi via WhatsApp
             </Button>
-            <p className="text-sm text-center text-muted-foreground">
-              Ingat password?{" "}
-              <Link href="/login" className="text-primary hover:underline font-medium">
-                Masuk di sini
-              </Link>
-            </p>
-          </CardFooter>
-        </form>
-      </Card>
-    </div>
+          </a>
+        )}
+
+        {!mailLink && !waLink && (
+          <p className="text-sm text-center p-3 rounded-xl bg-muted text-muted-foreground">
+            Hubungi admin aplikasi ini untuk mereset password.
+          </p>
+        )}
+      </div>
+    </AuthShell>
   );
 }
