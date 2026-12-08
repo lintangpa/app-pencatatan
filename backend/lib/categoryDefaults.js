@@ -53,12 +53,17 @@ const guessStyle = (name, type = 'expense') => {
 };
 
 // Isi kategori bawaan untuk user (yang belum ada saja)
-const seedDefaultCategories = async (conn, userId, { expense = true, income = true } = {}) => {
+// Isi kategori bawaan untuk sebuah ruang (yang belum ada saja). Tanpa spaceId: sebelum migrasi ruang (v2_002).
+const seedDefaultCategories = async (conn, userId, { expense = true, income = true, spaceId = null } = {}) => {
     const rows = [];
     if (expense) DEFAULT_EXPENSE.forEach(([n, i, c], idx) => rows.push([userId, 'expense', n, i, c, idx]));
     if (income) DEFAULT_INCOME.forEach(([n, i, c], idx) => rows.push([userId, 'income', n, i, c, idx]));
     if (rows.length === 0) return;
-    await conn.query('INSERT IGNORE INTO categories (user_id, type, name, icon, color, sort_order) VALUES ?', [rows]);
+    if (spaceId) {
+        await conn.query('INSERT IGNORE INTO categories (user_id, type, name, icon, color, sort_order, space_id) VALUES ?', [rows.map((r) => [...r, spaceId])]);
+    } else {
+        await conn.query('INSERT IGNORE INTO categories (user_id, type, name, icon, color, sort_order) VALUES ?', [rows]);
+    }
 };
 
 module.exports = { DEFAULT_EXPENSE, DEFAULT_INCOME, guessStyle, seedDefaultCategories };

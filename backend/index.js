@@ -21,6 +21,7 @@ app.use('/api', (req, res, next) => {
 
 app.use('/api', require('./routes/users'));
 app.use('/api/notes', require('./routes/notes'));
+app.use('/api/spaces', require('./routes/spaces'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/periods', require('./routes/periods'));
 app.use('/api/transactions', require('./routes/transactions'));

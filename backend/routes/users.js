@@ -6,6 +6,7 @@ const { authenticate } = require('../lib/auth');
 const { route, HttpError, withTransaction } = require('../lib/helpers');
 const { normalizeStartDay } = require('../lib/period');
 const { seedDefaultCategories } = require('../lib/categoryDefaults');
+const { ensurePersonalSpace } = require('../lib/spaces');
 
 const router = express.Router();
 
@@ -32,7 +33,8 @@ router.post('/register', route(async (req, res) => {
     try {
         await withTransaction(async (conn) => {
             const [r] = await conn.query('INSERT INTO users (username, password) VALUES (?, ?)', [username, hashed]);
-            await seedDefaultCategories(conn, r.insertId);
+            const space = await ensurePersonalSpace(conn, r.insertId);
+            await seedDefaultCategories(conn, r.insertId, { spaceId: space.id });
         });
     } catch (err) {
         if (err.code === 'ER_DUP_ENTRY') throw new HttpError(409, "Username sudah dipakai");

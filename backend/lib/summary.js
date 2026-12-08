@@ -4,7 +4,7 @@ const { periodRange, ymKey, periodOfDate } = require('./period');
 
 const diffDays = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
 
-async function periodSummary(conn, userId, year, month, startDay, periodRow) {
+async function periodSummary(conn, spaceId, year, month, startDay, periodRow) {
     const range = periodRange(year, month, startDay);
     const today = todayJakarta();
     const cur = periodOfDate(today, startDay);
@@ -22,7 +22,7 @@ async function periodSummary(conn, userId, year, month, startDay, periodRow) {
             COALESCE(SUM(CASE WHEN type = 'expense' AND is_savings = 0 THEN amount END), 0) AS expense,
             COALESCE(SUM(CASE WHEN type = 'expense' AND is_savings = 1 THEN amount END), 0) AS savings,
             COUNT(*) AS n
-        FROM transactions WHERE user_id = ? AND month_budget_id = ?`, [userId, pid]);
+        FROM transactions WHERE space_id = ? AND month_budget_id = ?`, [spaceId, pid]);
     const income = num(t.income), expense = num(t.expense), savings = num(t.savings);
 
     const [cats] = await conn.query(`
@@ -34,10 +34,10 @@ async function periodSummary(conn, userId, year, month, startDay, periodRow) {
             COUNT(tx.id) AS tx_count
         FROM categories c
         LEFT JOIN category_budgets cb ON cb.category_id = c.id AND cb.month_budget_id = ?
-        LEFT JOIN transactions tx ON tx.category_id = c.id AND tx.month_budget_id = ? AND tx.user_id = ?
-        WHERE c.user_id = ?
+        LEFT JOIN transactions tx ON tx.category_id = c.id AND tx.month_budget_id = ? AND tx.space_id = ?
+        WHERE c.space_id = ?
         GROUP BY c.id, c.type, c.name, c.icon, c.color, c.sort_order, c.archived_at, cb.budget_amount, cb.id
-        ORDER BY c.type DESC, c.sort_order ASC, c.id ASC`, [pid, pid, userId, userId]);
+        ORDER BY c.type DESC, c.sort_order ASC, c.id ASC`, [pid, pid, spaceId, spaceId]);
 
     const categories = cats
         // kategori arsip hanya tampil kalau punya aktivitas/jatah di periode ini
@@ -62,7 +62,7 @@ async function periodSummary(conn, userId, year, month, startDay, periodRow) {
         FROM debts d
         JOIN transactions tx ON tx.id = d.source_transaction_id
         LEFT JOIN (SELECT debt_id, SUM(amount) AS paid FROM debt_payments GROUP BY debt_id) p ON p.debt_id = d.id
-        WHERE d.user_id = ? AND tx.month_budget_id = ? AND d.settled_at IS NULL`, [userId, pid]);
+        WHERE tx.space_id = ? AND tx.month_budget_id = ? AND d.settled_at IS NULL`, [spaceId, pid]);
 
     return {
         period: {

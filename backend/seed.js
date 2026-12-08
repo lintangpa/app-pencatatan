@@ -11,10 +11,14 @@ const bcrypt = require('bcryptjs');
 const db = require('./db');
 const { runMigrations } = require('./migrations');
 const { ensurePeriod } = require('./lib/period');
+const { ensurePersonalSpace, createSharedSpace } = require('./lib/spaces');
 const { ymd } = require('./lib/helpers');
 
 const USERNAME = 'tes';
 const PASSWORD = 'tes';
+// Anggota kedua untuk menguji ruang bersama "Keluarga Tes"
+const USERNAME2 = 'tes2';
+const PASSWORD2 = 'tes2';
 
 // [nama, ikon, warna, jatah per bulan, [catatan, min, max][], kali per bulan, dompet]
 const EXPENSE = [
@@ -42,22 +46,30 @@ async function main() {
         await conn.beginTransaction();
 
         // 1. reset user tes (kategori, dompet, transaksi, utang, tagihan, tabungan ikut terhapus lewat CASCADE)
-        const [existing] = await conn.query('SELECT id FROM users WHERE username = ?', [USERNAME]);
-        if (existing[0]) {
-            await conn.query('DELETE FROM notes WHERE user_id = ?', [existing[0].id]);
-            await conn.query('DELETE FROM users WHERE id = ?', [existing[0].id]);
+        const [existing] = await conn.query('SELECT id FROM users WHERE username IN (?, ?)', [USERNAME, USERNAME2]);
+        for (const e of existing) {
+            // ruang bersama milik user tes ikut dihapus (isinya dulu, supaya tidak ada sisa)
+            const [owned] = await conn.query("SELECT id FROM spaces WHERE owner_user_id = ?", [e.id]);
+            for (const o of owned) {
+                for (const t of ['transactions', 'month_budgets', 'savings_goals', 'bills', 'transaction_templates', 'categories']) {
+                    await conn.query(`DELETE FROM \`${t}\` WHERE space_id = ?`, [o.id]);
+                }
+            }
+            await conn.query('DELETE FROM notes WHERE user_id = ?', [e.id]);
+            await conn.query('DELETE FROM users WHERE id = ?', [e.id]);
         }
         const [u] = await conn.query('INSERT INTO users (username, password, period_start_day) VALUES (?, ?, 1)', [USERNAME, await bcrypt.hash(PASSWORD, 10)]);
         const userId = u.insertId;
+        const spaceId = (await ensurePersonalSpace(conn, userId)).id;
 
         // 2. kategori, dompet
         const cat = {};
         for (const [i, [name, icon, color]] of EXPENSE.entries()) {
-            const [r] = await conn.query('INSERT INTO categories (user_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)', [userId, 'expense', name, icon, color, i]);
+            const [r] = await conn.query('INSERT INTO categories (user_id, space_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)', [userId, spaceId, 'expense', name, icon, color, i]);
             cat[name] = r.insertId;
         }
         for (const [i, [name, icon, color]] of INCOME.entries()) {
-            const [r] = await conn.query('INSERT INTO categories (user_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)', [userId, 'income', name, icon, color, i]);
+            const [r] = await conn.query('INSERT INTO categories (user_id, space_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)', [userId, spaceId, 'income', name, icon, color, i]);
             cat[name] = r.insertId;
         }
         const wallet = {};
@@ -71,7 +83,7 @@ async function main() {
         const goals = [['Dana Darurat', 10000000, null], ['Liburan ke Bali', 5000000, '2027-06-30'], ['Laptop Baru', 12000000, '2027-03-31']];
         const goalId = {};
         for (const [name, target, deadline] of goals) {
-            const [r] = await conn.query('INSERT INTO savings_goals (user_id, name, target_amount, deadline) VALUES (?, ?, ?, ?)', [userId, name, target, deadline]);
+            const [r] = await conn.query('INSERT INTO savings_goals (user_id, space_id, name, target_amount, deadline) VALUES (?, ?, ?, ?, ?)', [userId, spaceId, name, target, deadline]);
             goalId[name] = r.insertId;
         }
         const addSaving = async (goal, amount, note, date, transactionId = null) => {
@@ -87,14 +99,14 @@ async function main() {
             const year = first.getFullYear(), month = first.getMonth() + 1;
             const lastDay = offset === 0 ? today.getDate() : new Date(year, month, 0).getDate();
             const scale = offset === 0 ? lastDay / new Date(year, month, 0).getDate() : 1;
-            const period = await ensurePeriod(conn, userId, year, month);
+            const period = await ensurePeriod(conn, spaceId, userId, year, month);
             const date = (day) => ymd(new Date(year, month - 1, Math.min(day, lastDay)));
 
             const addTx = async (type, categoryName, amount, day, note, opts = {}) => {
                 const [t] = await conn.query(`
-                    INSERT INTO transactions (user_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id, to_wallet_id, is_savings)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                    [userId, period.id, categoryName ? cat[categoryName] : null, type, amount, date(day), note,
+                    INSERT INTO transactions (user_id, space_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id, to_wallet_id, is_savings)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [userId, spaceId, period.id, categoryName ? cat[categoryName] : null, type, amount, date(day), note,
                         opts.wallet ? wallet[opts.wallet] : null, opts.toWallet ? wallet[opts.toWallet] : null, opts.savings ? 1 : 0]);
                 return t.insertId;
             };
@@ -161,7 +173,7 @@ async function main() {
         // 6. favorit & tagihan rutin
         const templates = [['Kopi susu', 'expense', 18000, 'Kopi & Jajan', 'GoPay'], ['Parkir', 'expense', 2000, 'Transportasi', 'Tunai'], ['Bensin', 'expense', 50000, 'Transportasi', 'Tunai'], ['Belanja Indomaret', 'expense', null, 'Belanja', 'BCA']];
         for (const [i, [name, type, amount, c, w]] of templates.entries()) {
-            await conn.query('INSERT INTO transaction_templates (user_id, name, type, amount, category_id, wallet_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)', [userId, name, type, amount, cat[c], wallet[w], i]);
+            await conn.query('INSERT INTO transaction_templates (user_id, space_id, name, type, amount, category_id, wallet_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [userId, spaceId, name, type, amount, cat[c], wallet[w], i]);
         }
         const startBills = ymd(new Date(today.getFullYear(), today.getMonth() - 2, 1));
         const curCycle = (offsetMonths) => { const d = new Date(today.getFullYear(), today.getMonth() + offsetMonths, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -173,19 +185,47 @@ async function main() {
         ];
         for (const [name, amount, day, paidCycle] of bills) {
             await conn.query(`
-                INSERT INTO bills (user_id, name, amount, category_id, wallet_id, frequency, day_of_month, start_date, last_paid_cycle)
-                VALUES (?, ?, ?, ?, ?, 'monthly', ?, ?, ?)`,
-                [userId, name, amount, cat[name === 'Spotify' ? 'Hiburan' : 'Tagihan'], wallet.BCA, day, name === 'Spotify' ? todayStr : startBills, paidCycle]);
+                INSERT INTO bills (user_id, space_id, name, amount, category_id, wallet_id, frequency, day_of_month, start_date, last_paid_cycle)
+                VALUES (?, ?, ?, ?, ?, ?, 'monthly', ?, ?, ?)`,
+                [userId, spaceId, name, amount, cat[name === 'Spotify' ? 'Hiburan' : 'Tagihan'], wallet.BCA, day, name === 'Spotify' ? todayStr : startBills, paidCycle]);
         }
 
-        // 7. catatan
+        // 7. ruang bersama "Keluarga Tes": tes (pemilik) + tes2 (anggota)
+        const [u2] = await conn.query('INSERT INTO users (username, password, period_start_day) VALUES (?, ?, 1)', [USERNAME2, await bcrypt.hash(PASSWORD2, 10)]);
+        const user2 = u2.insertId;
+        await ensurePersonalSpace(conn, user2);
+        const familyId = await createSharedSpace(conn, userId, 'Keluarga Tes');
+        await conn.query("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'member')", [familyId, user2]);
+        const [famCats] = await conn.query('SELECT id, name FROM categories WHERE space_id = ?', [familyId]);
+        const fcat = Object.fromEntries(famCats.map((c) => [c.name, c.id]));
+        const famPeriod = await ensurePeriod(conn, familyId, userId, today.getFullYear(), today.getMonth() + 1);
+        await conn.query('UPDATE month_budgets SET max_budget = 4000000 WHERE id = ?', [famPeriod.id]);
+        for (const [name, amount] of [['Belanja', 1500000], ['Makan', 1200000], ['Tagihan', 800000]]) {
+            await conn.query('INSERT INTO category_budgets (month_budget_id, category_id, name, budget_amount) VALUES (?, ?, ?, ?)', [famPeriod.id, fcat[name], name, amount]);
+        }
+        const famTx = [
+            [userId, 'Belanja', 245000, 2, 'Belanja bulanan Superindo', wallet.BCA],
+            [user2, 'Makan', 85000, 3, 'Martabak keluarga', null],
+            [userId, 'Tagihan', 330000, 5, 'Internet rumah', wallet.BCA],
+            [user2, 'Belanja', 120000, 6, 'Sayur & lauk', null],
+            [user2, 'Makan', 64000, Math.min(today.getDate(), 7), 'Bakso malam', null],
+        ];
+        for (const [by, c, amount, day, note, w] of famTx) {
+            if (day > today.getDate()) continue;
+            await conn.query(`
+                INSERT INTO transactions (user_id, space_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id)
+                VALUES (?, ?, ?, ?, 'expense', ?, ?, ?, ?)`,
+                [by, familyId, famPeriod.id, fcat[c], amount, ymd(new Date(today.getFullYear(), today.getMonth(), day)), note, w]);
+        }
+
+        // 8. catatan
         await conn.query('INSERT INTO notes (user_id, title, content) VALUES (?, ?, ?), (?, ?, ?)', [
             userId, 'Ingat bayar BPJS', 'Tanggal 10 setiap bulan',
             userId, 'Rencana liburan', 'Cek harga tiket pesawat ke Bali bulan depan',
         ]);
 
         await conn.commit();
-        console.log(`Seeder selesai. Login dengan username "${USERNAME}" dan password "${PASSWORD}".`);
+        console.log(`Seeder selesai. Login dengan username "${USERNAME}" / "${PASSWORD}" (anggota kedua ruang "Keluarga Tes": "${USERNAME2}" / "${PASSWORD2}").`);
     } catch (err) {
         await conn.rollback().catch(() => {});
         console.error('Seeder gagal:', err);

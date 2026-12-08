@@ -116,7 +116,8 @@ router.get('/networth', route(async (req, res) => {
         SELECT d.direction, SUM(GREATEST(d.amount - COALESCE(p.paid, 0), 0)) AS remaining, COUNT(*) AS n
         FROM debts d LEFT JOIN (SELECT debt_id, SUM(amount) AS paid FROM debt_payments GROUP BY debt_id) p ON p.debt_id = d.id
         WHERE d.user_id = ? AND d.settled_at IS NULL GROUP BY d.direction`, [req.userId]);
-    const [[sav]] = await db.query('SELECT COALESCE(SUM(current_amount), 0) AS total FROM savings_goals WHERE user_id = ?', [req.userId]);
+    const [[sav]] = await db.query(`SELECT COALESCE(SUM(current_amount), 0) AS total FROM savings_goals
+        WHERE space_id = (SELECT id FROM spaces WHERE owner_user_id = ? AND kind = 'personal' LIMIT 1)`, [req.userId]);
     const by = Object.fromEntries(debts.map(d => [d.direction, { remaining: num(d.remaining), count: Number(d.n) }]));
     const walletsTotal = wallets.reduce((a, w) => a + num(w.balance), 0);
     const piutang = by.piutang?.remaining || 0;

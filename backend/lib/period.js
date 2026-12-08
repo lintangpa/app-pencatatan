@@ -51,23 +51,28 @@ const parseYm = (ym) => {
 
 const ymKey = (year, month) => `${year}-${String(month).padStart(2, '0')}`;
 
-// Ambil periode; buat bila belum ada. Mengembalikan baris month_budgets.
-const ensurePeriod = async (conn, userId, year, month) => {
-    await conn.query('INSERT IGNORE INTO month_budgets (user_id, month, year, max_budget) VALUES (?, ?, ?, 0)', [userId, month, year]);
-    const [rows] = await conn.query('SELECT * FROM month_budgets WHERE user_id = ? AND month = ? AND year = ?', [userId, month, year]);
+// Tanggal mulai periode ruang aktif: ruang pribadi pakai pengaturan user, ruang bersama punya pengaturannya sendiri
+const spaceStartDay = async (conn, req) => {
+    if (!req.space || req.space.kind === 'personal') return getStartDay(conn, req.userId);
+    return normalizeStartDay(req.space.period_start_day);
+};
+
+// Ambil periode ruang; buat bila belum ada. Mengembalikan baris month_budgets.
+const ensurePeriod = async (conn, spaceId, userId, year, month) => {
+    await conn.query('INSERT IGNORE INTO month_budgets (user_id, space_id, month, year, max_budget) VALUES (?, ?, ?, ?, 0)', [userId, spaceId, month, year]);
+    const [rows] = await conn.query('SELECT * FROM month_budgets WHERE space_id = ? AND month = ? AND year = ?', [spaceId, month, year]);
     return rows[0];
 };
 
-const findPeriod = async (conn, userId, year, month) => {
-    const [rows] = await conn.query('SELECT * FROM month_budgets WHERE user_id = ? AND month = ? AND year = ?', [userId, month, year]);
+const findPeriod = async (conn, spaceId, year, month) => {
+    const [rows] = await conn.query('SELECT * FROM month_budgets WHERE space_id = ? AND month = ? AND year = ?', [spaceId, month, year]);
     return rows[0] || null;
 };
 
 // Periode untuk sebuah tanggal transaksi (dibuat bila belum ada)
-const ensurePeriodForDate = async (conn, userId, dateStr, startDay) => {
-    const sd = startDay ?? await getStartDay(conn, userId);
-    const { year, month } = periodOfDate(dateStr, sd);
-    return ensurePeriod(conn, userId, year, month);
+const ensurePeriodForDate = async (conn, spaceId, userId, dateStr, startDay) => {
+    const { year, month } = periodOfDate(dateStr, startDay);
+    return ensurePeriod(conn, spaceId, userId, year, month);
 };
 
-module.exports = { normalizeStartDay, getStartDay, periodOfDate, periodRange, shiftMonth, parseYm, ymKey, ensurePeriod, findPeriod, ensurePeriodForDate, db };
+module.exports = { normalizeStartDay, getStartDay, spaceStartDay, periodOfDate, periodRange, shiftMonth, parseYm, ymKey, ensurePeriod, findPeriod, ensurePeriodForDate, db };

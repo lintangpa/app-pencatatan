@@ -3,6 +3,7 @@
 // jadi aman dijalankan berulang (tidak ada langkah yang jalan dua kali).
 const db = require('./db');
 const { guessStyle, seedDefaultCategories } = require('./lib/categoryDefaults');
+const { ensurePersonalSpace } = require('./lib/spaces');
 
 const columnExists = async (table, column) => {
     const [rows] = await db.query(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [column]);
@@ -386,6 +387,59 @@ async function v2Data() {
     return summary;
 }
 
+// Ruang bersama (Keluarga). Semua data lama masuk ke ruang "Pribadi" pemiliknya.
+const SPACE_TABLES = ['categories', 'month_budgets', 'transactions', 'savings_goals', 'bills', 'transaction_templates'];
+
+async function v3Spaces() {
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS spaces (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            kind ENUM('personal', 'shared') NOT NULL DEFAULT 'shared',
+            owner_user_id INT NOT NULL,
+            invite_code VARCHAR(16) NULL,
+            period_start_day TINYINT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_invite (invite_code),
+            KEY idx_owner_kind (owner_user_id, kind),
+            FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+        )`);
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS space_members (
+            space_id INT NOT NULL,
+            user_id INT NOT NULL,
+            role ENUM('owner', 'member') NOT NULL DEFAULT 'member',
+            joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (space_id, user_id),
+            KEY idx_member_user (user_id),
+            FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )`);
+    await addColumnIfNotExist('users', 'last_space_id', 'INT NULL');
+    for (const t of SPACE_TABLES) {
+        await addColumnIfNotExist(t, 'space_id', 'INT NULL');
+        await addIndexIfNotExist(t, `idx_${t}_space`, `INDEX idx_${t}_space (space_id)`);
+    }
+
+    // Ruang pribadi untuk setiap user & isi space_id data lama
+    const [users] = await db.query('SELECT id FROM users');
+    for (const { id } of users) {
+        const space = await ensurePersonalSpace(db, id);
+        for (const t of SPACE_TABLES) {
+            await db.query(`UPDATE \`${t}\` SET space_id = ? WHERE user_id = ? AND space_id IS NULL`, [space.id, id]);
+        }
+    }
+
+    // Kunci unik pindah dari per-user ke per-ruang (indeks user_id dibuat dulu karena dipakai foreign key)
+    await addIndexIfNotExist('month_budgets', 'idx_mb_user', 'INDEX idx_mb_user (user_id)');
+    if (await indexExists('month_budgets', 'unique_month_year_user')) await db.query('ALTER TABLE month_budgets DROP INDEX unique_month_year_user');
+    await addIndexIfNotExist('month_budgets', 'uniq_space_month', 'UNIQUE KEY uniq_space_month (space_id, month, year)');
+    await addIndexIfNotExist('categories', 'idx_cat_user', 'INDEX idx_cat_user (user_id)');
+    if (await indexExists('categories', 'uniq_user_type_name')) await db.query('ALTER TABLE categories DROP INDEX uniq_user_type_name');
+    await addIndexIfNotExist('categories', 'uniq_space_type_name', 'UNIQUE KEY uniq_space_type_name (space_id, type, name)');
+    return { users: users.length };
+}
+
 async function runMigrations() {
     await baseSchema();
     await db.query(`
@@ -403,6 +457,11 @@ async function runMigrations() {
         const summary = await v2Data();
         await markApplied('v2_002_data');
         console.log('[migrasi] v2_002_data selesai:', JSON.stringify(summary));
+    }
+    if (!(await applied('v2_003_spaces'))) {
+        const summary = await v3Spaces();
+        await markApplied('v2_003_spaces');
+        console.log('[migrasi] v2_003_spaces selesai:', JSON.stringify(summary));
     }
 }
 

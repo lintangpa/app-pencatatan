@@ -3,17 +3,18 @@
 // Talangan = pengeluaran yang ditalangi dulu -> otomatis tercatat sebagai piutang (tabel debts).
 const express = require('express');
 const db = require('../db');
-const { authenticate } = require('../lib/auth');
+const { authSpace } = require('../lib/auth');
 const { route, HttpError, withTransaction, num, isValidDate, toYmd } = require('../lib/helpers');
-const { getStartDay, ensurePeriodForDate, parseYm, ymKey } = require('../lib/period');
+const { spaceStartDay, ensurePeriodForDate, parseYm, ymKey } = require('../lib/period');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authSpace);
 
 const TYPES = ['income', 'expense', 'transfer'];
 
-// Validasi & normalisasi input satu transaksi
-async function normalizeInput(conn, userId, body) {
+// Validasi & normalisasi input satu transaksi.
+// ctx: { spaceId, walletOwnerId } — kategori milik ruang, dompet milik pencatat transaksi.
+async function normalizeInput(conn, ctx, body) {
     const type = body.type;
     if (!TYPES.includes(type)) throw new HttpError(400, "Tipe transaksi tidak valid");
     const amount = Number(body.amount);
@@ -23,8 +24,8 @@ async function normalizeInput(conn, userId, body) {
 
     const walletIds = [body.wallet_id, type === 'transfer' ? body.to_wallet_id : null].filter(v => v != null && v !== '');
     if (walletIds.length) {
-        const [w] = await conn.query('SELECT id FROM wallets WHERE id IN (?) AND user_id = ?', [walletIds, userId]);
-        if (w.length !== new Set(walletIds.map(Number)).size) throw new HttpError(404, "Dompet tidak ditemukan");
+        const [w] = await conn.query('SELECT id FROM wallets WHERE id IN (?) AND user_id = ?', [walletIds, ctx.walletOwnerId]);
+        if (w.length !== new Set(walletIds.map(Number)).size) throw new HttpError(404, "Dompet tidak ditemukan (dompet hanya bisa dipakai pemiliknya)");
     }
 
     if (type === 'transfer') {
@@ -33,7 +34,7 @@ async function normalizeInput(conn, userId, body) {
         return { type, amount, transaction_date: body.transaction_date, note, category_id: null, wallet_id: Number(body.wallet_id), to_wallet_id: Number(body.to_wallet_id), is_talangan: false };
     }
 
-    const [cat] = await conn.query('SELECT id, type FROM categories WHERE id = ? AND user_id = ?', [body.category_id, userId]);
+    const [cat] = await conn.query('SELECT id, type FROM categories WHERE id = ? AND space_id = ?', [body.category_id, ctx.spaceId]);
     if (!cat[0]) throw new HttpError(404, "Kategori tidak ditemukan");
     if (cat[0].type !== type) throw new HttpError(400, type === 'income' ? "Pilih kategori pemasukan" : "Pilih kategori pengeluaran");
 
@@ -56,26 +57,27 @@ async function createTalangan(conn, userId, txId, input) {
     return r.insertId;
 }
 
-async function insertTransaction(conn, userId, input, startDay, extra = {}) {
-    const period = await ensurePeriodForDate(conn, userId, input.transaction_date, startDay);
+// ctx: { spaceId, userId } — userId = pencatat
+async function insertTransaction(conn, ctx, input, startDay, extra = {}) {
+    const period = await ensurePeriodForDate(conn, ctx.spaceId, ctx.userId, input.transaction_date, startDay);
     const [r] = await conn.query(`
-        INSERT INTO transactions (user_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id, to_wallet_id, is_savings)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [userId, period.id, input.category_id, input.type, input.amount, input.transaction_date, input.note,
+        INSERT INTO transactions (user_id, space_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id, to_wallet_id, is_savings)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [ctx.userId, ctx.spaceId, period.id, input.category_id, input.type, input.amount, input.transaction_date, input.note,
             input.wallet_id, input.to_wallet_id, extra.is_savings ? 1 : 0]);
-    if (input.is_talangan) await createTalangan(conn, userId, r.insertId, input);
+    if (input.is_talangan) await createTalangan(conn, ctx.userId, r.insertId, input);
     return { id: r.insertId, period: ymKey(period.year, period.month) };
 }
 
 // Hapus transaksi beserta keterkaitannya (riwayat tabungan, piutang talangan)
-async function deleteTransaction(conn, userId, tx) {
+async function deleteTransaction(conn, tx) {
     const [hist] = await conn.query('SELECT * FROM savings_histories WHERE transaction_id = ?', [tx.id]);
     for (const h of hist) {
         await conn.query('UPDATE savings_goals SET current_amount = current_amount - ? WHERE id = ?', [num(h.amount_added), h.savings_goal_id]);
     }
     await conn.query('DELETE FROM savings_histories WHERE transaction_id = ?', [tx.id]);
-    await conn.query('DELETE FROM debts WHERE source_transaction_id = ? AND user_id = ?', [tx.id, userId]);
-    await conn.query('DELETE FROM transactions WHERE id = ? AND user_id = ?', [tx.id, userId]);
+    await conn.query('DELETE FROM debts WHERE source_transaction_id = ?', [tx.id]);
+    await conn.query('DELETE FROM transactions WHERE id = ?', [tx.id]);
 }
 
 const SELECT_TX = `
@@ -85,8 +87,10 @@ const SELECT_TX = `
         mb.year AS period_year, mb.month AS period_month,
         t.debt_id, d.person AS talangan_person, d.settled_at AS talangan_settled_at,
         COALESCE(dp.paid, 0) AS talangan_paid,
-        sh.savings_goal_id, sg.name AS savings_goal_name
+        sh.savings_goal_id, sg.name AS savings_goal_name,
+        t.user_id AS recorded_by_id, u.username AS recorded_by
     FROM transactions t
+    LEFT JOIN users u ON u.id = t.user_id
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN wallets w ON w.id = t.wallet_id
     LEFT JOIN wallets w2 ON w2.id = t.to_wallet_id
@@ -105,12 +109,13 @@ const formatTx = (r) => ({
     is_talangan: !!r.debt_id, debt_id: r.debt_id, talangan_person: r.talangan_person,
     talangan_settled: !!r.talangan_settled_at, talangan_paid: num(r.talangan_paid),
     savings_goal_id: r.savings_goal_id || null, savings_goal_name: r.savings_goal_name || null,
+    recorded_by_id: r.recorded_by_id, recorded_by: r.recorded_by,
 });
 
 router.get('/', route(async (req, res) => {
     const { period, type, category_id, wallet_id, start_date, end_date, q, talangan } = req.query;
-    const where = ['t.user_id = ?'];
-    const params = [req.userId];
+    const where = ['t.space_id = ?'];
+    const params = [req.spaceId];
     if (period) {
         const p = parseYm(period);
         if (!p) throw new HttpError(400, "Periode tidak valid");
@@ -147,14 +152,14 @@ router.get('/suggestions', route(async (req, res) => {
         FROM (
             SELECT note, type, COUNT(*) AS n, MAX(transaction_date) AS last_date, MAX(id) AS last_id
             FROM transactions
-            WHERE user_id = ? AND note IS NOT NULL AND note <> '' AND note LIKE ? AND type <> 'transfer' AND is_savings = 0 ${type ? 'AND type = ?' : ''}
+            WHERE space_id = ? AND note IS NOT NULL AND note <> '' AND note LIKE ? AND type <> 'transfer' AND is_savings = 0 ${type ? 'AND type = ?' : ''}
             GROUP BY note, type
         ) agg
         JOIN transactions t ON t.id = agg.last_id
         LEFT JOIN categories c ON c.id = t.category_id
         WHERE c.archived_at IS NULL
         ORDER BY (agg.note LIKE ?) DESC, agg.n DESC, agg.last_date DESC
-        LIMIT 6`, type ? [req.userId, `%${q}%`, type, `${q}%`] : [req.userId, `%${q}%`, `${q}%`]);
+        LIMIT 6`, type ? [req.spaceId, `%${q}%`, type, `${q}%`] : [req.spaceId, `%${q}%`, `${q}%`]);
     res.json(rows.map(r => ({ ...r, amount: num(r.amount), n: Number(r.n), last_date: toYmd(r.last_date) })));
 }));
 
@@ -165,7 +170,7 @@ router.get('/frequent', route(async (req, res) => {
         FROM (
             SELECT note, type, category_id, amount, COUNT(*) AS n, MAX(id) AS last_id
             FROM transactions
-            WHERE user_id = ? AND note IS NOT NULL AND note <> '' AND type <> 'transfer' AND is_savings = 0
+            WHERE space_id = ? AND user_id = ? AND note IS NOT NULL AND note <> '' AND type <> 'transfer' AND is_savings = 0
               AND transaction_date >= CURDATE() - INTERVAL 60 DAY
             GROUP BY note, type, category_id, amount
             HAVING COUNT(*) >= 2
@@ -173,21 +178,21 @@ router.get('/frequent', route(async (req, res) => {
         JOIN transactions t ON t.id = agg.last_id
         JOIN categories c ON c.id = t.category_id AND c.archived_at IS NULL
         ORDER BY agg.n DESC, agg.last_id DESC
-        LIMIT 8`, [req.userId]);
+        LIMIT 8`, [req.spaceId, req.userId]);
     res.json(rows.map(r => ({ ...r, amount: num(r.amount), n: Number(r.n) })));
 }));
 
 router.get('/:id', route(async (req, res) => {
-    const [rows] = await db.query(`${SELECT_TX} WHERE t.id = ? AND t.user_id = ?`, [req.params.id, req.userId]);
+    const [rows] = await db.query(`${SELECT_TX} WHERE t.id = ? AND t.space_id = ?`, [req.params.id, req.spaceId]);
     if (!rows[0]) throw new HttpError(404, "Transaksi tidak ditemukan");
     res.json(formatTx(rows[0]));
 }));
 
 router.post('/', route(async (req, res) => {
-    const startDay = await getStartDay(db, req.userId);
+    const startDay = await spaceStartDay(db, req);
     const result = await withTransaction(async (conn) => {
-        const input = await normalizeInput(conn, req.userId, req.body);
-        return insertTransaction(conn, req.userId, input, startDay);
+        const input = await normalizeInput(conn, { spaceId: req.spaceId, walletOwnerId: req.userId }, req.body);
+        return insertTransaction(conn, { spaceId: req.spaceId, userId: req.userId }, input, startDay);
     });
     res.status(201).json({ message: "Transaksi berhasil dicatat", ...result });
 }));
@@ -198,16 +203,16 @@ router.post('/bulk', route(async (req, res) => {
     const type = req.body.type === 'income' ? 'income' : 'expense';
     if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, "Tidak ada item untuk disimpan");
     if (items.length > 200) throw new HttpError(400, "Maksimal 200 item sekali simpan");
-    const startDay = await getStartDay(db, req.userId);
+    const startDay = await spaceStartDay(db, req);
 
     const result = await withTransaction(async (conn) => {
         let period = null;
         for (const item of items) {
-            const input = await normalizeInput(conn, req.userId, {
+            const input = await normalizeInput(conn, { spaceId: req.spaceId, walletOwnerId: req.userId }, {
                 type, amount: item.amount, transaction_date, note: item.note, category_id: item.category_id,
                 wallet_id: req.body.wallet_id, is_talangan: req.body.is_talangan ?? req.body.is_reimbursed,
             });
-            ({ period } = await insertTransaction(conn, req.userId, input, startDay));
+            ({ period } = await insertTransaction(conn, { spaceId: req.spaceId, userId: req.userId }, input, startDay));
         }
         return { period };
     });
@@ -215,15 +220,16 @@ router.post('/bulk', route(async (req, res) => {
 }));
 
 router.put('/:id', route(async (req, res) => {
-    const startDay = await getStartDay(db, req.userId);
+    const startDay = await spaceStartDay(db, req);
     await withTransaction(async (conn) => {
-        const [oldRows] = await conn.query('SELECT * FROM transactions WHERE id = ? AND user_id = ? FOR UPDATE', [req.params.id, req.userId]);
+        const [oldRows] = await conn.query('SELECT * FROM transactions WHERE id = ? AND space_id = ? FOR UPDATE', [req.params.id, req.spaceId]);
         const old = oldRows[0];
         if (!old) throw new HttpError(404, "Transaksi tidak ditemukan atau bukan milik Anda");
-        const input = await normalizeInput(conn, req.userId, req.body);
+        // Semua anggota ruang boleh mengubah; dompet tetap harus milik pencatat aslinya
+        const input = await normalizeInput(conn, { spaceId: req.spaceId, walletOwnerId: old.user_id }, req.body);
         if (old.is_savings && input.type !== 'expense') throw new HttpError(400, "Transaksi tabungan harus tetap pengeluaran");
 
-        const period = await ensurePeriodForDate(conn, req.userId, input.transaction_date, startDay);
+        const period = await ensurePeriodForDate(conn, req.spaceId, req.userId, input.transaction_date, startDay);
         await conn.query(`
             UPDATE transactions SET month_budget_id = ?, category_id = ?, type = ?, amount = ?, transaction_date = ?, note = ?,
                 wallet_id = ?, to_wallet_id = ?
@@ -235,7 +241,7 @@ router.put('/:id', route(async (req, res) => {
         const [debtRows] = await conn.query('SELECT * FROM debts WHERE source_transaction_id = ?', [old.id]);
         const debt = debtRows[0];
         if (input.is_talangan && !debt) {
-            await createTalangan(conn, req.userId, old.id, input);
+            await createTalangan(conn, old.user_id, old.id, input);
         } else if (!input.is_talangan && debt) {
             await conn.query('DELETE FROM debts WHERE id = ?', [debt.id]);
             await conn.query('UPDATE transactions SET debt_id = NULL, is_reimbursed = 0 WHERE id = ?', [old.id]);
@@ -262,9 +268,9 @@ router.put('/:id', route(async (req, res) => {
 
 router.delete('/:id', route(async (req, res) => {
     await withTransaction(async (conn) => {
-        const [rows] = await conn.query('SELECT * FROM transactions WHERE id = ? AND user_id = ? FOR UPDATE', [req.params.id, req.userId]);
+        const [rows] = await conn.query('SELECT * FROM transactions WHERE id = ? AND space_id = ? FOR UPDATE', [req.params.id, req.spaceId]);
         if (!rows[0]) throw new HttpError(404, "Transaksi tidak ditemukan atau bukan milik Anda");
-        await deleteTransaction(conn, req.userId, rows[0]);
+        await deleteTransaction(conn, rows[0]);
     });
     res.json({ message: "Transaksi berhasil dihapus" });
 }));

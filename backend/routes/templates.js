@@ -1,13 +1,13 @@
 // Favorit transaksi (template)
 const express = require('express');
 const db = require('../db');
-const { authenticate } = require('../lib/auth');
+const { authSpace } = require('../lib/auth');
 const { route, HttpError, withTransaction, num } = require('../lib/helpers');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authSpace);
 
-async function normalize(userId, body) {
+async function normalize(req, body) {
     const name = String(body.name || '').trim().slice(0, 191);
     if (!name) throw new HttpError(400, "Nama favorit wajib diisi");
     const type = body.type === 'income' ? 'income' : 'expense';
@@ -15,14 +15,14 @@ async function normalize(userId, body) {
     if (amount !== null && !(amount > 0)) throw new HttpError(400, "Nominal tidak valid");
     let categoryId = null;
     if (body.category_id) {
-        const [c] = await db.query('SELECT id, type FROM categories WHERE id = ? AND user_id = ?', [body.category_id, userId]);
+        const [c] = await db.query('SELECT id, type FROM categories WHERE id = ? AND space_id = ?', [body.category_id, req.spaceId]);
         if (!c[0]) throw new HttpError(404, "Kategori tidak ditemukan");
         if (c[0].type !== type) throw new HttpError(400, "Kategori tidak sesuai tipe");
         categoryId = c[0].id;
     }
     let walletId = null;
     if (body.wallet_id) {
-        const [w] = await db.query('SELECT id FROM wallets WHERE id = ? AND user_id = ?', [body.wallet_id, userId]);
+        const [w] = await db.query('SELECT id FROM wallets WHERE id = ? AND user_id = ?', [body.wallet_id, req.userId]);
         if (!w[0]) throw new HttpError(404, "Dompet tidak ditemukan");
         walletId = w[0].id;
     }
@@ -35,16 +35,16 @@ router.get('/', route(async (req, res) => {
         FROM transaction_templates tt
         LEFT JOIN categories c ON c.id = tt.category_id
         LEFT JOIN wallets w ON w.id = tt.wallet_id
-        WHERE tt.user_id = ? ORDER BY tt.sort_order ASC, tt.id ASC`, [req.userId]);
+        WHERE tt.space_id = ? AND tt.user_id = ? ORDER BY tt.sort_order ASC, tt.id ASC`, [req.spaceId, req.userId]);
     res.json(rows.map(r => ({ ...r, amount: r.amount == null ? null : num(r.amount) })));
 }));
 
 router.post('/', route(async (req, res) => {
-    const t = await normalize(req.userId, req.body);
-    const [[{ next }]] = await db.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM transaction_templates WHERE user_id = ?', [req.userId]);
+    const t = await normalize(req, req.body);
+    const [[{ next }]] = await db.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM transaction_templates WHERE space_id = ? AND user_id = ?', [req.spaceId, req.userId]);
     const [r] = await db.query(
-        'INSERT INTO transaction_templates (user_id, name, type, amount, category_id, wallet_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [req.userId, t.name, t.type, t.amount, t.category_id, t.wallet_id, next]);
+        'INSERT INTO transaction_templates (user_id, space_id, name, type, amount, category_id, wallet_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [req.userId, req.spaceId, t.name, t.type, t.amount, t.category_id, t.wallet_id, next]);
     res.status(201).json({ message: `"${t.name}" disimpan jadi favorit`, id: r.insertId });
 }));
 
@@ -59,7 +59,7 @@ router.put('/reorder', route(async (req, res) => {
 }));
 
 router.put('/:id', route(async (req, res) => {
-    const t = await normalize(req.userId, req.body);
+    const t = await normalize(req, req.body);
     const [r] = await db.query(
         'UPDATE transaction_templates SET name = ?, type = ?, amount = ?, category_id = ?, wallet_id = ? WHERE id = ? AND user_id = ?',
         [t.name, t.type, t.amount, t.category_id, t.wallet_id, req.params.id, req.userId]);

@@ -1,13 +1,13 @@
 // Tagihan rutin: pengingat + catat 1 ketuk saat dibayar (tanpa cron)
 const express = require('express');
 const db = require('../db');
-const { authenticate } = require('../lib/auth');
+const { authSpace } = require('../lib/auth');
 const { route, HttpError, withTransaction, num, isValidDate, todayJakarta, toYmd, ymd } = require('../lib/helpers');
-const { getStartDay, parseYm } = require('../lib/period');
+const { spaceStartDay, parseYm } = require('../lib/period');
 const { insertTransaction, normalizeInput } = require('./transactions');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authSpace);
 
 const lastDay = (y, m) => new Date(y, m, 0).getDate();
 const pad = (n) => String(n).padStart(2, '0');
@@ -58,13 +58,13 @@ const SELECT_BILLS = `
     SELECT b.*, c.name AS category_name, c.icon AS category_icon, c.color AS category_color, w.name AS wallet_name
     FROM bills b LEFT JOIN categories c ON c.id = b.category_id LEFT JOIN wallets w ON w.id = b.wallet_id`;
 
-const ownedBill = async (conn, userId, id) => {
-    const [rows] = await conn.query(`${SELECT_BILLS} WHERE b.id = ? AND b.user_id = ?`, [id, userId]);
+const ownedBill = async (conn, spaceId, id) => {
+    const [rows] = await conn.query(`${SELECT_BILLS} WHERE b.id = ? AND b.space_id = ?`, [id, spaceId]);
     if (!rows[0]) throw new HttpError(404, "Tagihan tidak ditemukan");
     return rows[0];
 };
 
-async function normalize(userId, body) {
+async function normalize(req, body) {
     const name = String(body.name || '').trim().slice(0, 191);
     if (!name) throw new HttpError(400, "Nama tagihan wajib diisi");
     const amount = Number(body.amount);
@@ -76,13 +76,13 @@ async function normalize(userId, body) {
     if (frequency === 'yearly' && !(moy >= 1 && moy <= 12)) throw new HttpError(400, "Bulan jatuh tempo tidak valid");
     let categoryId = null;
     if (body.category_id) {
-        const [c] = await db.query("SELECT id FROM categories WHERE id = ? AND user_id = ? AND type = 'expense'", [body.category_id, userId]);
+        const [c] = await db.query("SELECT id FROM categories WHERE id = ? AND space_id = ? AND type = 'expense'", [body.category_id, req.spaceId]);
         if (!c[0]) throw new HttpError(404, "Kategori tidak ditemukan");
         categoryId = c[0].id;
     }
     let walletId = null;
     if (body.wallet_id) {
-        const [w] = await db.query('SELECT id FROM wallets WHERE id = ? AND user_id = ?', [body.wallet_id, userId]);
+        const [w] = await db.query('SELECT id FROM wallets WHERE id = ? AND user_id = ?', [body.wallet_id, req.userId]);
         if (!w[0]) throw new HttpError(404, "Dompet tidak ditemukan");
         walletId = w[0].id;
     }
@@ -98,7 +98,7 @@ async function normalize(userId, body) {
 router.get('/', route(async (req, res) => {
     const today = todayJakarta();
     const cal = parseYm(req.query.month) || { year: +today.slice(0, 4), month: +today.slice(5, 7) };
-    const [rows] = await db.query(`${SELECT_BILLS} WHERE b.user_id = ? ORDER BY b.active DESC, b.day_of_month ASC, b.id ASC`, [req.userId]);
+    const [rows] = await db.query(`${SELECT_BILLS} WHERE b.space_id = ? ORDER BY b.active DESC, b.day_of_month ASC, b.id ASC`, [req.spaceId]);
     const bills = rows.map(b => {
         const d = describe(b, today);
         const occurs = b.active && (b.frequency === 'monthly' || b.month_of_year === cal.month);
@@ -117,43 +117,49 @@ router.get('/', route(async (req, res) => {
 }));
 
 router.post('/', route(async (req, res) => {
-    const b = await normalize(req.userId, req.body);
+    const b = await normalize(req, req.body);
     const [r] = await db.query(`
-        INSERT INTO bills (user_id, name, amount, category_id, wallet_id, frequency, day_of_month, month_of_year, start_date, active, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [req.userId, b.name, b.amount, b.category_id, b.wallet_id, b.frequency, b.day_of_month, b.month_of_year, b.start_date, b.active, b.note]);
+        INSERT INTO bills (user_id, space_id, name, amount, category_id, wallet_id, frequency, day_of_month, month_of_year, start_date, active, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [req.userId, req.spaceId, b.name, b.amount, b.category_id, b.wallet_id, b.frequency, b.day_of_month, b.month_of_year, b.start_date, b.active, b.note]);
     res.status(201).json({ message: "Tagihan ditambahkan", id: r.insertId });
 }));
 
 router.put('/:id', route(async (req, res) => {
-    await ownedBill(db, req.userId, req.params.id);
-    const b = await normalize(req.userId, req.body);
+    await ownedBill(db, req.spaceId, req.params.id);
+    const b = await normalize(req, req.body);
     await db.query(`
         UPDATE bills SET name = ?, amount = ?, category_id = ?, wallet_id = ?, frequency = ?, day_of_month = ?, month_of_year = ?,
-            start_date = ?, active = ?, note = ? WHERE id = ? AND user_id = ?`,
-        [b.name, b.amount, b.category_id, b.wallet_id, b.frequency, b.day_of_month, b.month_of_year, b.start_date, b.active, b.note, req.params.id, req.userId]);
+            start_date = ?, active = ?, note = ? WHERE id = ? AND space_id = ?`,
+        [b.name, b.amount, b.category_id, b.wallet_id, b.frequency, b.day_of_month, b.month_of_year, b.start_date, b.active, b.note, req.params.id, req.spaceId]);
     res.json({ message: "Tagihan diperbarui" });
 }));
 
 router.delete('/:id', route(async (req, res) => {
-    const [r] = await db.query('DELETE FROM bills WHERE id = ? AND user_id = ?', [req.params.id, req.userId]);
+    const [r] = await db.query('DELETE FROM bills WHERE id = ? AND space_id = ?', [req.params.id, req.spaceId]);
     if (r.affectedRows === 0) throw new HttpError(404, "Tagihan tidak ditemukan");
     res.json({ message: "Tagihan dihapus" });
 }));
 
 // "Sudah bayar": catat pengeluaran untuk siklus berikutnya yang belum dibayar
 router.post('/:id/pay', route(async (req, res) => {
-    const startDay = await getStartDay(db, req.userId);
+    const startDay = await spaceStartDay(db, req);
     const result = await withTransaction(async (conn) => {
-        const bill = await ownedBill(conn, req.userId, req.params.id);
+        const bill = await ownedBill(conn, req.spaceId, req.params.id);
         const categoryId = req.body.category_id || bill.category_id;
         if (!categoryId) throw new HttpError(400, "Pilih kategori untuk tagihan ini dulu");
         const date = isValidDate(req.body.date) ? req.body.date : todayJakarta();
-        const input = await normalizeInput(conn, req.userId, {
+        // Dompet tagihan hanya dipakai bila milik yang membayar (anggota lain memilih dompetnya sendiri)
+        let walletId = req.body.wallet_id !== undefined ? req.body.wallet_id : bill.wallet_id;
+        if (req.body.wallet_id === undefined && walletId) {
+            const [own] = await conn.query('SELECT id FROM wallets WHERE id = ? AND user_id = ?', [walletId, req.userId]);
+            if (!own[0]) walletId = null;
+        }
+        const input = await normalizeInput(conn, { spaceId: req.spaceId, walletOwnerId: req.userId }, {
             type: 'expense', amount: req.body.amount || bill.amount, transaction_date: date,
-            note: req.body.note || bill.name, category_id: categoryId, wallet_id: req.body.wallet_id !== undefined ? req.body.wallet_id : bill.wallet_id,
+            note: req.body.note || bill.name, category_id: categoryId, wallet_id: walletId,
         });
-        const tx = await insertTransaction(conn, req.userId, input, startDay);
+        const tx = await insertTransaction(conn, { spaceId: req.spaceId, userId: req.userId }, input, startDay);
         const nu = nextUnpaid(bill);
         await conn.query('UPDATE bills SET last_paid_cycle = ?, last_paid_on = ? WHERE id = ?', [cycleOf(bill, nu.y, nu.m), date, bill.id]);
         return { transaction_id: tx.id, period: tx.period };
@@ -163,7 +169,7 @@ router.post('/:id/pay', route(async (req, res) => {
 
 // Tandai siklus berikutnya selesai tanpa mencatat transaksi (mis. sudah dicatat manual)
 router.post('/:id/skip', route(async (req, res) => {
-    const bill = await ownedBill(db, req.userId, req.params.id);
+    const bill = await ownedBill(db, req.spaceId, req.params.id);
     const nu = nextUnpaid(bill);
     await db.query('UPDATE bills SET last_paid_cycle = ? WHERE id = ?', [cycleOf(bill, nu.y, nu.m), bill.id]);
     res.json({ message: "Siklus tagihan ditandai selesai" });

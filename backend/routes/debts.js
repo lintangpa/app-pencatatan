@@ -1,7 +1,7 @@
 // Utang & piutang (termasuk talangan = piutang yang berasal dari transaksi pengeluaran)
 const express = require('express');
 const db = require('../db');
-const { authenticate } = require('../lib/auth');
+const { authenticate, withSpace } = require('../lib/auth');
 const { route, HttpError, withTransaction, num, isValidDate, todayJakarta, toYmd } = require('../lib/helpers');
 const { parseYm, ymKey } = require('../lib/period');
 
@@ -194,13 +194,13 @@ router.post('/:id/reopen', route(async (req, res) => {
 }));
 
 // Tandai lunas semua talangan di satu periode (pengganti tombol "Tandai Lunas" v1)
-router.post('/settle-talangan', route(async (req, res) => {
+router.post('/settle-talangan', withSpace, route(async (req, res) => {
     const p = parseYm(req.body.period);
     if (!p) throw new HttpError(400, "Periode tidak valid");
     const count = await withTransaction(async (conn) => {
         const [rows] = await conn.query(`${SELECT_DEBTS}
-            WHERE d.user_id = ? AND d.settled_at IS NULL AND d.source_transaction_id IS NOT NULL AND mb.year = ? AND mb.month = ?`,
-            [req.userId, p.year, p.month]);
+            WHERE t.space_id = ? AND d.settled_at IS NULL AND d.source_transaction_id IS NOT NULL AND mb.year = ? AND mb.month = ?`,
+            [req.spaceId, p.year, p.month]);
         for (const r of rows.map(format)) {
             if (r.remaining > 0) {
                 await conn.query('INSERT INTO debt_payments (debt_id, amount, pay_date, note) VALUES (?, ?, ?, ?)', [r.id, r.remaining, todayJakarta(), 'Pelunasan']);
