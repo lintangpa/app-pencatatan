@@ -27,7 +27,7 @@ const KINDS = [
 const kindLabel = (k) => KINDS.find((x) => x.key === k)?.label || k;
 
 export default function WalletsPage() {
-  const { ready, version, notifyChanged, refreshWallets, wallets, openTxForm } = useAppData();
+  const { ready, version, notifyChanged, refreshWallets, wallets, openTxForm, isShared } = useAppData();
   const [nw, setNw] = useState(null);
   const [editor, setEditor] = useState({ open: false, wallet: null });
   const [adjust, setAdjust] = useState(null);
@@ -57,12 +57,12 @@ export default function WalletsPage() {
     <div className="max-w-5xl mx-auto p-4 md:p-8 pb-24 space-y-5 text-foreground">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Wallet className="text-primary w-6 h-6" /> Dompet</h1>
-          <p className="text-sm text-muted-foreground">Saldo dihitung otomatis dari transaksi yang memilih dompet.</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Wallet className="text-primary-ink w-6 h-6" /> Dompet</h1>
+          <p className="text-sm text-muted-foreground">Saldo dihitung otomatis dari transaksi yang memilih dompet.{isShared && " Dompet selalu pribadi: anggota lain tidak bisa melihat atau memakainya."}</p>
         </div>
         <div className="flex gap-2">
           {active.length >= 2 && (
-            <Button variant="outline" onClick={() => openTxForm({ preset: { type: "transfer" } })} className="h-11 rounded-2xl border-primary/20 text-primary font-semibold"><ArrowLeftRight className="w-4 h-4 mr-1" /> Transfer</Button>
+            <Button variant="outline" onClick={() => openTxForm({ preset: { type: "transfer" } })} className="h-11 rounded-2xl border-primary/20 text-primary-ink font-semibold"><ArrowLeftRight className="w-4 h-4 mr-1" /> Transfer</Button>
           )}
           <Button onClick={() => setEditor({ open: true, wallet: null })} className="h-11 rounded-2xl font-bold"><Plus className="w-4 h-4 mr-1" /> Tambah dompet</Button>
         </div>
@@ -70,9 +70,9 @@ export default function WalletsPage() {
 
       {nw && (
         <Card className="relative overflow-hidden rounded-3xl border-0 bg-gradient-to-br from-primary via-primary to-accent text-primary-foreground shadow-xl shadow-primary/20">
-          <div className="absolute -top-14 -right-14 w-44 h-44 rounded-full bg-white/10" />
+          <div className="absolute -top-14 -right-14 w-44 h-44 rounded-full bg-white/5" />
           <CardContent className="relative p-5 space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider opacity-80">Saldo bersih</p>
+            <p className="text-xs font-semibold uppercase tracking-wider">Saldo bersih</p>
             <p className="text-3xl sm:text-4xl font-black">{formatIDR(nw.net)}</p>
             <div className="grid grid-cols-3 gap-2">
               <Mini label="Total dompet" value={nw.wallets_total} />
@@ -80,7 +80,7 @@ export default function WalletsPage() {
               <Link href="/debts"><Mini label={`Utang (${nw.utang_count})`} value={-nw.utang} /></Link>
             </div>
             {nw.savings_total > 0 && (
-              <p className="text-[11px] opacity-85 flex items-center gap-1"><PiggyBank className="w-3.5 h-3.5" /> Tabungan target {formatIDR(nw.savings_total)} dicatat terpisah, tidak dihitung di sini.</p>
+              <p className="text-[11px] flex items-center gap-1"><PiggyBank className="w-3.5 h-3.5" /> Tabungan target {formatIDR(nw.savings_total)} dicatat terpisah, tidak dihitung di sini.</p>
             )}
           </CardContent>
         </Card>
@@ -106,9 +106,9 @@ export default function WalletsPage() {
                       <p className="text-[11px] text-muted-foreground">{kindLabel(w.kind)} · {w.tx_count} transaksi</p>
                     </div>
                   </div>
-                  <p className={cn("text-2xl font-black", bal < 0 && "text-rose-500")}>{formatIDR(bal)}</p>
+                  <p className={cn("text-2xl font-black", bal < 0 && "text-rose-700 dark:text-rose-400")}>{formatIDR(bal)}</p>
                   <div className="flex items-center gap-1 -mx-1">
-                    <Link href={`/transactions?wallet=${w.id}`} className="text-xs font-semibold text-primary hover:underline px-1 mr-auto">Riwayat</Link>
+                    <Link href={`/transactions?wallet=${w.id}`} className="text-xs font-semibold text-primary-ink hover:underline px-1 mr-auto">Riwayat</Link>
                     <IconBtn label="Sesuaikan saldo" onClick={() => setAdjust(w)}><Scale className="w-4 h-4" /></IconBtn>
                     <IconBtn label="Ubah" onClick={() => setEditor({ open: true, wallet: w })}><Pencil className="w-4 h-4" /></IconBtn>
                     <IconBtn label={w.tx_count > 0 ? "Arsipkan" : "Hapus"} danger onClick={() => setToRemove(w)}>{w.tx_count > 0 ? <Archive className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}</IconBtn>
@@ -127,7 +127,7 @@ export default function WalletsPage() {
             <div key={w.id} className="flex items-center gap-3 p-3 rounded-2xl border border-dashed border-primary/15 opacity-75">
               <CategoryIcon icon={w.icon} color={w.color} size="sm" />
               <span className="flex-1 font-semibold">{w.name}</span>
-              <Button size="sm" variant="ghost" onClick={() => restore(w)} className="text-primary"><ArchiveRestore className="w-4 h-4 mr-1" /> Aktifkan</Button>
+              <Button size="sm" variant="ghost" onClick={() => restore(w)} className="text-primary-ink"><ArchiveRestore className="w-4 h-4 mr-1" /> Aktifkan</Button>
             </div>
           ))}
         </section>
@@ -144,8 +144,8 @@ export default function WalletsPage() {
 
 function Mini({ label, value, icon: Icon }) {
   return (
-    <div className="bg-white/12 bg-white/10 rounded-2xl p-2.5 h-full">
-      <p className="text-[10px] font-semibold opacity-80 flex items-center gap-1 truncate">{Icon && <Icon className="w-3 h-3" />}{label}</p>
+    <div className="bg-black/15 rounded-2xl p-2.5 h-full">
+      <p className="text-[10px] font-semibold flex items-center gap-1 truncate">{Icon && <Icon className="w-3 h-3" />}{label}</p>
       <p className="font-black text-sm sm:text-base truncate">{formatIDR(value)}</p>
     </div>
   );
@@ -154,7 +154,7 @@ function Mini({ label, value, icon: Icon }) {
 function IconBtn({ children, label, onClick, danger }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick}
-      className={cn("w-8 h-8 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary")}>
+      className={cn("size-11 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary-ink")}>
       {children}
     </button>
   );
@@ -239,7 +239,7 @@ function AdjustDialog({ wallet, balance, onClose, onSaved }) {
         </DialogHeader>
         <p className="text-sm">Saldo tercatat: <b>{formatIDR(balance)}</b></p>
         <Input inputMode="numeric" value={actual ? `Rp ${formatThousands(actual)}` : ""} onChange={(e) => setActual(digitsOnly(e.target.value))} className="h-11 text-lg font-bold bg-muted/50 border-primary/10" />
-        {diff !== 0 && <p className={cn("text-xs font-semibold", diff > 0 ? "text-emerald-500" : "text-rose-500")}>Selisih {diff > 0 ? "+" : "−"}{formatIDR(Math.abs(diff))}</p>}
+        {diff !== 0 && <p className={cn("text-xs font-semibold", diff > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400")}>Selisih {diff > 0 ? "+" : "−"}{formatIDR(Math.abs(diff))}</p>}
         <Button onClick={save} disabled={busy} className="w-full h-11 font-bold">{busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Simpan saldo</Button>
       </DialogContent>
     </Dialog>

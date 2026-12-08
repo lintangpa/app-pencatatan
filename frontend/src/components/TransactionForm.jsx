@@ -2,7 +2,7 @@
 
 // Form catat / ubah transaksi (dipakai dari mana saja lewat useAppData().openTxForm)
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Check, HandCoins, Loader2, Plus, Search, Star, Wallet } from "lucide-react";
+import { ArrowLeftRight, Check, HandCoins, Loader2, Plus, Search, Star, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { CategoryEditor } from "@/components/CategoryEditor";
+import { AlertDialog } from "@/components/ui/alert-dialog-custom";
 import { api } from "@/lib/api";
 import { formatIDR, formatShort, formatThousands, digitsOnly, periodLabel } from "@/lib/format";
 import { todayLocal, cn } from "@/lib/utils";
@@ -49,6 +50,9 @@ export function TransactionForm({ state, onClose, data }) {
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggest, setShowSuggest] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Transaksi milik anggota lain (ruang bersama): dompetnya milik dia, jadi tidak bisa diganti
+  const foreign = !!(editing && settings?.username && editing.recorded_by && editing.recorded_by !== settings.username);
   const amountRef = useRef(null);
   const suggestTimer = useRef(null);
 
@@ -216,6 +220,21 @@ export function TransactionForm({ state, onClose, data }) {
     }
   };
 
+  const removeTx = async () => {
+    setBusy(true);
+    try {
+      await api(`/transactions/${editing.id}`, { method: "DELETE" });
+      toast.success("Transaksi dihapus");
+      setConfirmDelete(false);
+      notifyChanged();
+      onClose();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveAsFavorite = async () => {
     if (form.type === "transfer") return toast.error("Transfer tidak bisa dijadikan favorit");
     const name = form.note.trim();
@@ -305,7 +324,7 @@ export function TransactionForm({ state, onClose, data }) {
                   placeholder="0"
                   className={cn(
                     "w-full max-w-[16rem] bg-transparent text-center text-4xl font-black outline-none placeholder:text-muted-foreground/40",
-                    form.type === "income" ? "text-emerald-500" : form.type === "transfer" ? "text-sky-500" : "text-primary"
+                    form.type === "income" ? "text-emerald-700 dark:text-emerald-400" : form.type === "transfer" ? "text-sky-700 dark:text-sky-400" : "text-primary-ink"
                   )}
                 />
               </div>
@@ -356,7 +375,7 @@ export function TransactionForm({ state, onClose, data }) {
             {form.type === "transfer" ? (
               <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
                 <WalletSelect label="Dari" value={form.wallet_id} onChange={(v) => set({ wallet_id: v })} wallets={activeWallets} required />
-                <ArrowLeftRight className="w-5 h-5 text-sky-500 mb-3" />
+                <ArrowLeftRight className="w-5 h-5 text-sky-700 dark:text-sky-400 mb-3" />
                 <WalletSelect label="Ke" value={form.to_wallet_id} onChange={(v) => set({ to_wallet_id: v })} wallets={activeWallets} required />
                 {wallets.length < 2 && (
                   <p className="col-span-3 text-xs text-muted-foreground">Transfer butuh minimal 2 dompet. Tambahkan di halaman Dompet.</p>
@@ -389,7 +408,7 @@ export function TransactionForm({ state, onClose, data }) {
                     );
                   })}
                   <button type="button" onClick={() => setEditorOpen(true)} className="flex flex-col items-center gap-1 p-1.5 rounded-2xl hover:bg-muted/60">
-                    <span className="w-11 h-11 rounded-2xl border-2 border-dashed border-primary/30 flex items-center justify-center text-primary"><Plus className="w-5 h-5" /></span>
+                    <span className="w-11 h-11 rounded-2xl border-2 border-dashed border-primary/30 flex items-center justify-center text-primary-ink"><Plus className="w-5 h-5" /></span>
                     <span className="text-[11px] text-muted-foreground">Tambah</span>
                   </button>
                 </div>
@@ -403,7 +422,14 @@ export function TransactionForm({ state, onClose, data }) {
                 <Input type="date" value={form.transaction_date} onChange={(e) => set({ transaction_date: e.target.value })} className="h-11 text-base bg-muted/50 border-primary/10" />
               </div>
               {form.type !== "transfer" && (
-                <WalletSelect label="Dompet" value={form.wallet_id} onChange={(v) => set({ wallet_id: v })} wallets={activeWallets} />
+                foreign ? (
+                  <div className="space-y-1.5 min-w-0">
+                    <Label className="text-xs text-muted-foreground">Dompet</Label>
+                    <p className="h-11 flex items-center px-3 rounded-lg bg-muted/40 text-sm text-muted-foreground truncate">{editing.wallet_name ? `${editing.wallet_name} (milik ${editing.recorded_by})` : "Tidak dicatat"}</p>
+                  </div>
+                ) : (
+                  <WalletSelect label="Dompet" value={form.wallet_id} onChange={(v) => set({ wallet_id: v })} wallets={activeWallets} />
+                )
               )}
             </div>
 
@@ -413,7 +439,7 @@ export function TransactionForm({ state, onClose, data }) {
                 <label className="flex items-center gap-3 cursor-pointer">
                   <input type="checkbox" checked={form.is_talangan} onChange={(e) => set({ is_talangan: e.target.checked })} className="w-5 h-5 rounded accent-sky-500" />
                   <span className="flex-1">
-                    <span className="flex items-center gap-1.5 font-semibold text-sm"><HandCoins className="w-4 h-4 text-sky-500" /> Talangan</span>
+                    <span className="flex items-center gap-1.5 font-semibold text-sm"><HandCoins className="w-4 h-4 text-sky-700 dark:text-sky-400" /> Talangan</span>
                     <span className="block text-[11px] text-muted-foreground">Uang yang kamu talangi dulu, otomatis masuk Piutang</span>
                   </span>
                 </label>
@@ -432,8 +458,13 @@ export function TransactionForm({ state, onClose, data }) {
             )}
 
             <div className="flex flex-col-reverse sm:flex-row gap-2 pt-1">
+              {editing && (
+                <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy} className="h-11 text-destructive hover:bg-destructive/10">
+                  <Trash2 className="w-4 h-4 mr-1" /> Hapus
+                </Button>
+              )}
               {!editing && form.type !== "transfer" && (
-                <Button type="button" variant="ghost" onClick={saveAsFavorite} className="h-11 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10">
+                <Button type="button" variant="ghost" onClick={saveAsFavorite} className="h-11 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10">
                   <Star className="w-4 h-4 mr-1" /> Favorit
                 </Button>
               )}
@@ -450,6 +481,9 @@ export function TransactionForm({ state, onClose, data }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete} loading={busy} onConfirm={removeTx} title="Hapus transaksi?"
+        description={editing ? `"${editing.note || editing.category_name || "Transfer"}" sebesar ${formatIDR(editing.amount)} dihapus permanen.${editing.savings_goal_id ? " Saldo tabungan terkait ikut disesuaikan." : ""}${editing.is_talangan ? " Piutang talangannya ikut terhapus." : ""}` : ""} />
 
       <CategoryEditor
         open={editorOpen}

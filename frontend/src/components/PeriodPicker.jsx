@@ -43,9 +43,9 @@ export function PeriodPicker({ value, onChange, includeNext = false, onLoaded, c
     <div ref={ref} className={cn("relative", className)}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
         className="w-full h-11 flex items-center justify-center gap-2 px-4 rounded-2xl bg-card border border-primary/20 hover:bg-primary/5 transition-colors">
-        <Calendar className="w-4 h-4 text-primary shrink-0" />
+        <Calendar className="w-4 h-4 text-primary-ink shrink-0" />
         <span className="font-bold whitespace-nowrap">{value ? periodLabel(value) : "Pilih periode"}</span>
-        {value && value === info.current && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">AKTIF</span>}
+        {value && value === info.current && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary-ink">AKTIF</span>}
         <ChevronDown className={cn("w-4 h-4 text-primary/60 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -55,11 +55,11 @@ export function PeriodPicker({ value, onChange, includeNext = false, onLoaded, c
               const active = k === value;
               return (
                 <button key={k} type="button" role="option" aria-selected={active} onClick={() => { onChange(k); setOpen(false); }}
-                  className={cn("w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm", active ? "bg-primary/10 font-bold text-primary" : "hover:bg-primary/5 font-medium")}>
+                  className={cn("w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm", active ? "bg-primary/10 font-bold text-primary-ink" : "hover:bg-primary/5 font-medium")}>
                   <span className="truncate">{periodLabel(k)}</span>
                   <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     {k === info.current ? "aktif" : k > (info.current || "") ? "akan datang" : txCount[k] ? `${txCount[k]} transaksi` : ""}
-                    {active && <CheckCircle2 className="w-4 h-4 text-primary" />}
+                    {active && <CheckCircle2 className="w-4 h-4 text-primary-ink" />}
                   </span>
                 </button>
               );

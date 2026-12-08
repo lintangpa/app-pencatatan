@@ -119,7 +119,7 @@ export default function RegisterPage() {
       footer={
         <>
           Sudah punya akun?{" "}
-          <Link href="/login" className="text-primary hover:underline font-semibold">
+          <Link href="/login" className="text-primary-ink hover:underline font-semibold">
             Masuk di sini
           </Link>
         </>
@@ -146,13 +146,13 @@ export default function RegisterPage() {
         <div className="space-y-2">
           <Label htmlFor="password">Password</Label>
           {passwordInput("password", password, setPassword, "Minimal 6 karakter", "new-password")}
-          {tooShort && <p className="text-xs text-amber-600 dark:text-amber-400">Password minimal 6 karakter.</p>}
+          {tooShort && <p className="text-xs text-amber-700 dark:text-amber-400">Password minimal 6 karakter.</p>}
         </div>
         <div className="space-y-2">
           <Label htmlFor="confirmPassword">Konfirmasi Password</Label>
           {passwordInput("confirmPassword", confirmPassword, setConfirmPassword, "Ulangi password", "new-password")}
           {confirmPassword.length > 0 && (
-            <p className={`text-xs flex items-center gap-1 ${mismatch ? "text-destructive" : "text-primary"}`}>
+            <p className={`text-xs flex items-center gap-1 ${mismatch ? "text-destructive" : "text-primary-ink"}`}>
               {mismatch ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
               {mismatch ? "Password belum sama" : "Password cocok"}
             </p>

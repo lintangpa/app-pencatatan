@@ -15,14 +15,15 @@ import { activePeriodMonth, cn } from "@/lib/utils";
 import { formatIDR, formatShort, formatDate, periodLabel, DAY_SHORT, MONTH_SHORT, parseYmd } from "@/lib/format";
 
 export default function StatisticsPage() {
-  const { ready, version, categories } = useAppData();
+  const { ready, version, categories , spaceId } = useAppData();
   const [period, setPeriod] = useState("");
   const [compare, setCompare] = useState("same");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [trendCat, setTrendCat] = useState("all");
 
-  useEffect(() => { setPeriod(activePeriodMonth()); }, []);
+  // periode aktif dihitung ulang saat ruang (Pribadi/Keluarga) berganti
+  useEffect(() => { if (ready) setPeriod(activePeriodMonth()); }, [ready, spaceId]);
 
   const load = useCallback(async () => {
     if (!period) return;
@@ -42,7 +43,7 @@ export default function StatisticsPage() {
     return (
       <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-5">
         <Header period={period} setPeriod={setPeriod} />
-        <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary animate-spin" /></div>
+        <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary-ink animate-spin" /></div>
       </div>
     );
   }
@@ -93,17 +94,17 @@ export default function StatisticsPage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat label="Pengeluaran" value={formatIDR(totals.expense)} big />
-            <Stat label="Pemasukan" value={formatIDR(totals.income)} big tone="text-emerald-500" />
+            <Stat label="Pemasukan" value={formatIDR(totals.income)} big tone="text-emerald-700 dark:text-emerald-400" />
             <Stat
               label={`vs ${periodLabel(cmp.key).split(" ")[0]}${cmp.mode === "same" ? ` (s/d tgl ${parseYmd(cmp.range.end).getDate()})` : ""}`}
               value={change == null ? "—" : `${change > 0 ? "+" : ""}${Math.round(change)}%`}
-              tone={change == null ? "" : change > 0 ? "text-rose-500" : "text-emerald-500"}
+              tone={change == null ? "" : change > 0 ? "text-rose-700 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400"}
               icon={change == null ? null : change > 0 ? TrendingUp : TrendingDown}
               sub={change == null ? "belum ada data pembanding" : `${formatShort(cmp.expense)} → ${formatShort(totals.expense)} · ${change > 0 ? "lebih boros" : "lebih hemat"}`}
             />
             <Stat label="Rata-rata / hari" value={formatIDR(totals.avg_per_day)} sub={p.is_current ? `${p.days_elapsed} dari ${p.days} hari` : null} />
             <Stat label={p.is_current ? "Estimasi akhir periode" : "Total periode"} value={formatIDR(data.estimate_end)}
-              tone={totals.dana > 0 && data.estimate_end > totals.dana ? "text-rose-500" : ""}
+              tone={totals.dana > 0 && data.estimate_end > totals.dana ? "text-rose-700 dark:text-rose-400" : ""}
               sub={totals.dana > 0 ? `dana ${formatShort(totals.dana)}` : null} />
             <Stat label="Hari paling boros" value={data.highest_day ? formatShort(data.highest_day.expense) : "—"}
               sub={data.highest_day ? formatDate(data.highest_day.date, { weekday: "long", day: "numeric", month: "short" }) : null} />
@@ -140,7 +141,7 @@ export default function StatisticsPage() {
                       <span className="font-semibold truncate group-hover:underline">{c.name}</span>
                       <span className="shrink-0 flex items-center gap-2">
                         {diff != null && Math.abs(diff) >= 1 && (
-                          <span className={cn("text-[11px] font-bold", diff > 0 ? "text-rose-500" : "text-emerald-500")}>{diff > 0 ? "▲" : "▼"} {Math.abs(Math.round(diff))}%</span>
+                          <span className={cn("text-[11px] font-bold", diff > 0 ? "text-rose-700 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400")}>{diff > 0 ? "▲" : "▼"} {Math.abs(Math.round(diff))}%</span>
                         )}
                         <span className="font-bold">{formatIDR(c.spent)}</span>
                       </span>
@@ -178,7 +179,7 @@ export default function StatisticsPage() {
               <div key={c.id} className="flex items-center gap-3">
                 <CategoryIcon icon={c.icon} color={c.color} size="sm" />
                 <span className="flex-1 text-sm font-semibold">{c.name}</span>
-                <span className="text-sm font-bold text-emerald-500">+{formatIDR(c.income)}</span>
+                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">+{formatIDR(c.income)}</span>
                 <span className="text-[11px] text-muted-foreground w-10 text-right">{totals.income > 0 ? Math.round((c.income / totals.income) * 100) : 0}%</span>
               </div>
             ))}
@@ -193,7 +194,7 @@ function Header({ period, setPeriod }) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2"><ChartColumn className="text-primary w-6 h-6" /> Statistik</h1>
+        <h1 className="text-2xl font-bold flex items-center gap-2"><ChartColumn className="text-primary-ink w-6 h-6" /> Statistik</h1>
         <p className="text-sm text-muted-foreground">Ke mana saja uangmu pergi.</p>
       </div>
       <PeriodPicker value={period} onChange={setPeriod} className="sm:w-auto sm:min-w-56" />

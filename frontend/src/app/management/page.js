@@ -21,7 +21,7 @@ import { activePeriodMonth, cn, todayLocal } from "@/lib/utils";
 import { formatIDR, formatShort, formatDate, formatThousands, digitsOnly, periodLabel } from "@/lib/format";
 
 export default function BudgetPage() {
-  const { ready, version, notifyChanged } = useAppData();
+  const { ready, version, notifyChanged , spaceId } = useAppData();
   const [period, setPeriod] = useState("");
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -34,7 +34,8 @@ export default function BudgetPage() {
   const [managerOpen, setManagerOpen] = useState(false);
   const [alloc, setAlloc] = useState(null); // kategori untuk disisihkan ke tabungan
 
-  useEffect(() => { setPeriod(activePeriodMonth()); }, []);
+  // periode aktif dihitung ulang saat ruang (Pribadi/Keluarga) berganti
+  useEffect(() => { if (ready) setPeriod(activePeriodMonth()); }, [ready, spaceId]);
 
   const load = useCallback(async (ym) => {
     if (!ym) return;
@@ -110,29 +111,29 @@ export default function BudgetPage() {
     <div className="max-w-5xl mx-auto p-4 md:p-8 pb-32 text-foreground space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><PieChart className="text-primary w-6 h-6" /> Budget</h1>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><PieChart className="text-primary-ink w-6 h-6" /> Budget</h1>
           <p className="text-sm text-muted-foreground">Atur dana bulan ini dan jatah tiap kategori. Semuanya opsional.</p>
         </div>
         <div className="grid grid-cols-2 sm:flex gap-2">
           <PeriodPicker value={period} onChange={setPeriod} includeNext className="col-span-2 sm:w-auto sm:min-w-56" />
-          <Button variant="outline" onClick={() => setManagerOpen(true)} className="col-span-2 sm:col-span-1 h-11 rounded-2xl border-primary/20 text-primary font-semibold">
+          <Button variant="outline" onClick={() => setManagerOpen(true)} className="col-span-2 sm:col-span-1 h-11 rounded-2xl border-primary/20 text-primary-ink font-semibold">
             <Settings2 className="w-4 h-4 mr-1" /> Kelola kategori
           </Button>
         </div>
       </div>
 
       {loading && !summary ? (
-        <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary animate-spin" /></div>
+        <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary-ink animate-spin" /></div>
       ) : summary && (
         <>
           {/* DANA BULAN */}
           <Card className="relative overflow-hidden rounded-3xl border-0 bg-gradient-to-br from-primary via-primary to-accent text-primary-foreground shadow-xl shadow-primary/20">
-            <div className="absolute -top-14 -right-14 w-44 h-44 rounded-full bg-white/10" />
+            <div className="absolute -top-14 -right-14 w-44 h-44 rounded-full bg-white/5" />
             <CardContent className="relative p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider opacity-80">Periode {periodLabel(period)}</p>
-                  <p className="text-xs opacity-80">{formatDate(summary.period.start, { day: "numeric", month: "short" })} – {formatDate(summary.period.end, { day: "numeric", month: "short", year: "numeric" })}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider">Periode {periodLabel(period)}</p>
+                  <p className="text-xs">{formatDate(summary.period.start, { day: "numeric", month: "short" })} – {formatDate(summary.period.end, { day: "numeric", month: "short", year: "numeric" })}</p>
                 </div>
                 <div className="flex gap-2">
                   {summary.copy_source && (
@@ -149,18 +150,18 @@ export default function BudgetPage() {
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
-                <div className="bg-white/15 rounded-2xl p-3 space-y-1">
-                  <Label className="text-[11px] font-bold uppercase tracking-wider opacity-90">Dana rencana bulan ini</Label>
+                <div className="bg-black/15 rounded-2xl p-3 space-y-1">
+                  <Label htmlFor="dana-bulan" className="text-[11px] font-bold uppercase tracking-wider">Dana rencana bulan ini</Label>
                   <div className="flex items-baseline gap-1">
-                    <span className="font-bold opacity-80">Rp</span>
-                    <input inputMode="numeric" value={formatThousands(dana)} onChange={(e) => setDana(digitsOnly(e.target.value).slice(0, 13))} placeholder="0"
+                    <span className="font-bold">Rp</span>
+                    <input id="dana-bulan" inputMode="numeric" value={formatThousands(dana)} onChange={(e) => setDana(digitsOnly(e.target.value).slice(0, 13))} placeholder="0"
                       className="w-full bg-transparent text-2xl font-black outline-none placeholder:text-white/50" aria-label="Dana rencana bulan ini" />
                   </div>
-                  <p className="text-[11px] opacity-80">{income > 0 ? `+ pemasukan tercatat ${formatIDR(income)} = ${formatIDR(totalDana)}` : "Pemasukan yang dicatat otomatis menambah dana."}</p>
+                  <p className="text-[11px]">{income > 0 ? `+ pemasukan tercatat ${formatIDR(income)} = ${formatIDR(totalDana)}` : "Pemasukan yang dicatat otomatis menambah dana."}</p>
                 </div>
-                <div className="bg-white/10 rounded-2xl p-3 space-y-2">
-                  <div className="flex justify-between text-sm"><span className="opacity-80">Sudah dijatah</span><span className="font-bold">{formatIDR(allocated)}</span></div>
-                  <div className="flex justify-between text-sm"><span className="opacity-80">{unallocated >= 0 ? "Belum dijatah" : "Kelebihan jatah"}</span><span className={cn("font-bold", unallocated < 0 && "text-rose-100")}>{formatIDR(Math.abs(unallocated))}</span></div>
+                <div className="bg-black/15 rounded-2xl p-3 space-y-2">
+                  <div className="flex justify-between text-sm"><span className="font-medium">Sudah dijatah</span><span className="font-bold">{formatIDR(allocated)}</span></div>
+                  <div className="flex justify-between text-sm"><span className="font-medium">{unallocated >= 0 ? "Belum dijatah" : "Kelebihan jatah"}</span><span className={cn("font-bold", unallocated < 0 && "text-rose-100")}>{formatIDR(Math.abs(unallocated))}</span></div>
                   <div className="h-2 rounded-full bg-white/20 overflow-hidden"><div className="h-full bg-white rounded-full" style={{ width: `${totalDana > 0 ? Math.min((allocated / totalDana) * 100, 100) : 0}%` }} /></div>
                 </div>
               </div>
@@ -186,7 +187,7 @@ export default function BudgetPage() {
                           <p className="text-sm font-semibold truncate">{c.name}{c.archived && <span className="ml-1.5 text-[9px] font-bold text-muted-foreground">ARSIP</span>}</p>
                           <p className="text-[11px] text-muted-foreground">
                             Terpakai {formatShort(c.spent)}{c.saved > 0 ? ` · ditabung ${formatShort(c.saved)}` : ""}
-                            {budget > 0 && <span className={cn("font-semibold", remaining < 0 ? " text-rose-500" : "")}> · {remaining < 0 ? `lewat ${formatShort(-remaining)}` : `sisa ${formatShort(remaining)}`}</span>}
+                            {budget > 0 && <span className={cn("font-semibold", remaining < 0 ? " text-rose-700 dark:text-rose-400" : "")}> · {remaining < 0 ? `lewat ${formatShort(-remaining)}` : `sisa ${formatShort(remaining)}`}</span>}
                           </p>
                         </div>
                         <div className="relative w-32 sm:w-40">
@@ -198,10 +199,10 @@ export default function BudgetPage() {
                       </div>
                       <div className="flex items-center gap-2 pl-12">
                         <UsageBar budget={budget} spent={c.spent} saved={c.saved} className="h-1.5 flex-1" />
-                        <button type="button" onClick={() => setAlloc(c)} className="text-[11px] font-semibold text-accent hover:underline shrink-0 flex items-center gap-1">
+                        <button type="button" onClick={() => setAlloc(c)} className="min-h-11 px-1 text-xs font-semibold text-accent hover:underline shrink-0 flex items-center gap-1">
                           <PiggyBank className="w-3.5 h-3.5" /> Sisihkan
                         </button>
-                        <Link href={`/transactions?category=${c.id}&period=${period}`} className="text-[11px] font-semibold text-primary hover:underline shrink-0">Transaksi</Link>
+                        <Link href={`/transactions?category=${c.id}&period=${period}`} className="min-h-11 px-1 inline-flex items-center text-xs font-semibold text-primary-ink hover:underline shrink-0">Transaksi</Link>
                       </div>
                     </div>
                   );
@@ -214,14 +215,14 @@ export default function BudgetPage() {
           {/* PEMASUKAN */}
           {incomeCats.length > 0 && (
             <section className="space-y-2">
-              <h2 className="font-bold px-1 flex items-center gap-2"><ArrowDownLeft className="w-4 h-4 text-emerald-500" /> Pemasukan periode ini</h2>
+              <h2 className="font-bold px-1 flex items-center gap-2"><ArrowDownLeft className="w-4 h-4 text-emerald-700 dark:text-emerald-400" /> Pemasukan periode ini</h2>
               <Card className="rounded-2xl border-primary/10 bg-card/60">
                 <CardContent className="p-2">
                   {incomeCats.map((c) => (
                     <Link key={c.id} href={`/transactions?category=${c.id}&period=${period}`} className="flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-primary/5">
                       <CategoryIcon icon={c.icon} color={c.color} size="sm" />
                       <span className="flex-1 text-sm font-semibold">{c.name}</span>
-                      <span className="text-sm font-bold text-emerald-500">+{formatIDR(c.income)}</span>
+                      <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">+{formatIDR(c.income)}</span>
                       <ChevronRight className="w-4 h-4 text-muted-foreground" />
                     </Link>
                   ))}
@@ -305,7 +306,7 @@ function AllocateDialog({ category, period, onClose, onDone }) {
           <DialogDescription>Dari jatah {category?.name}. Dicatat sebagai &quot;ditabung&quot; dan tidak mengurangi sisa dana bulanan.</DialogDescription>
         </DialogHeader>
         {goals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Belum ada target tabungan aktif. <Link href="/savings" className="text-primary font-semibold">Buat dulu di Tabungan →</Link></p>
+          <p className="text-sm text-muted-foreground">Belum ada target tabungan aktif. <Link href="/savings" className="text-primary-ink font-semibold">Buat dulu di Tabungan →</Link></p>
         ) : (
           <div className="space-y-3">
             <Select value={goalId} onValueChange={setGoalId}>

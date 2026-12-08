@@ -396,7 +396,7 @@ export default function SavingsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold flex items-center gap-2">
-            <PiggyBank className="text-primary w-6 h-6" />
+            <PiggyBank className="text-primary-ink w-6 h-6" />
             Tabungan
           </h1>
           <p className="text-sm text-muted-foreground">Wujudkan impianmu dengan menabung teratur.</p>
@@ -432,7 +432,7 @@ export default function SavingsPage() {
                   value={newGoal.displayTarget}
                   onChange={(e) => handleAmountChange(e, (val) => setNewGoal(prev => ({...prev, target_amount: val})), (val) => setNewGoal(prev => ({...prev, displayTarget: val})))}
                   required
-                  className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary"
+                  className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary-ink"
                 />
               </div>
               <div className="space-y-2">
@@ -459,7 +459,7 @@ export default function SavingsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {loading ? (
           <div className="col-span-full py-20 flex flex-col items-center gap-3">
-            <Loader2 className="w-10 h-10 text-primary animate-spin" />
+            <Loader2 className="w-10 h-10 text-primary-ink animate-spin" />
             <p className="text-muted-foreground">Memuat impianmu...</p>
           </div>
         ) : savings.length > 0 ? (
@@ -470,7 +470,7 @@ export default function SavingsPage() {
                   <div className="space-y-1 flex-1">
                     <CardTitle className="flex items-center gap-2 text-lg">
                       {s.name}
-                      {Boolean(s.is_completed) && <CheckCircle2 className="w-4 h-4 text-green-500" />}
+                      {Boolean(s.is_completed) && <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
                     </CardTitle>
                     <CardDescription className="flex items-center gap-1.5">
                       <Calendar className="w-3 h-3" />
@@ -478,10 +478,10 @@ export default function SavingsPage() {
                     </CardDescription>
                   </div>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-primary/70 hover:text-primary hover:bg-primary/10" onClick={(e) => { e.stopPropagation(); fetchHistory(s); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-primary/70 hover:text-primary-ink hover:bg-primary/10" onClick={(e) => { e.stopPropagation(); fetchHistory(s); }}>
                       <TrendingUp className="w-4 h-4" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-primary/70 hover:text-primary hover:bg-primary/10" onClick={(e) => { e.stopPropagation(); openEdit(s); }}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-primary/70 hover:text-primary-ink hover:bg-primary/10" onClick={(e) => { e.stopPropagation(); openEdit(s); }}>
                       <Pencil className="w-4 h-4" />
                     </Button>
                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-destructive/50 hover:text-destructive hover:bg-destructive/10" onClick={(e) => { e.stopPropagation(); confirmDelete(s); }}>
@@ -494,7 +494,7 @@ export default function SavingsPage() {
                 <div className="space-y-2">
                   <div className="flex justify-between text-xs font-bold uppercase tracking-wider">
                     <span className="text-muted-foreground">Progress Tabungan</span>
-                    <span className="text-primary">{Math.min(Math.round(s.progress_percentage), 100)}%</span>
+                    <span className="text-primary-ink">{Math.min(Math.round(s.progress_percentage), 100)}%</span>
                   </div>
                   <div className="h-3 w-full bg-primary/10 rounded-full overflow-hidden">
                     <div 
@@ -518,13 +518,13 @@ export default function SavingsPage() {
                         <ArrowUpRight className="w-3.5 h-3.5 mr-1" /> Tarik
                       </Button>
                       {s.progress_percentage >= 100 && (
-                        <Button variant="secondary" className="h-9 w-9 p-0 rounded-xl bg-green-500/10 text-green-500 hover:bg-green-500/20" onClick={() => handleCompleteGoal(s.id)}>
+                        <Button variant="secondary" className="h-9 w-9 p-0 rounded-xl bg-green-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-green-500/20" onClick={() => handleCompleteGoal(s.id)}>
                           <CheckCircle2 className="w-5 h-5" />
                         </Button>
                       )}
                     </>
                   ) : (
-                    <div className="w-full text-center py-2 bg-green-500/10 rounded-xl text-green-500 text-xs font-bold flex items-center justify-center gap-2">
+                    <div className="w-full text-center py-2 bg-green-500/10 rounded-xl text-emerald-700 dark:text-emerald-400 text-xs font-bold flex items-center justify-center gap-2">
                       <CheckCircle2 className="w-4 h-4" /> TARGET TERCAPAI
                     </div>
                   )}
@@ -550,7 +550,7 @@ export default function SavingsPage() {
         <DialogContent className="bg-card border-primary/20 text-card-foreground">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {balanceAction === 'add' ? <ArrowDownLeft className="text-green-500" /> : <ArrowUpRight className="text-red-500" />}
+              {balanceAction === 'add' ? <ArrowDownLeft className="text-emerald-700 dark:text-emerald-400" /> : <ArrowUpRight className="text-rose-700 dark:text-rose-400" />}
               {balanceAction === 'add' ? 'Tambah Saldo Tabungan' : 'Tarik Saldo Tabungan'}
             </DialogTitle>
             <DialogDescription>
@@ -567,7 +567,7 @@ export default function SavingsPage() {
                 value={displayAmountInput}
                 onChange={(e) => handleAmountChange(e, setAmountInput, setDisplayAmountInput)}
                 required
-                className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary"
+                className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary-ink"
               />
             </div>
             <div className="space-y-2">
@@ -606,7 +606,7 @@ export default function SavingsPage() {
           <div className="p-6 pb-2 border-b border-primary/10">
             <DialogHeader className="space-y-3">
               <div className="flex items-center justify-between">
-                <DialogTitle className="flex items-center gap-2 text-primary text-xl">
+                <DialogTitle className="flex items-center gap-2 text-primary-ink text-xl">
                   <TrendingUp className="w-5 h-5" />
                   Riwayat Tabungan
                 </DialogTitle>
@@ -637,7 +637,7 @@ export default function SavingsPage() {
           <div className="flex-1 overflow-y-auto px-6 space-y-4 py-4 scrollbar-hide">
             {historyLoading ? (
               <div className="py-20 flex flex-col items-center gap-3">
-                <Loader2 className="w-10 h-10 text-primary animate-spin" />
+                <Loader2 className="w-10 h-10 text-primary-ink animate-spin" />
                 <p className="text-sm text-muted-foreground">Memuat data...</p>
               </div>
             ) : history.length > 0 ? (
@@ -649,7 +649,7 @@ export default function SavingsPage() {
                   >
                     <div className="space-y-1.5 flex-1 mr-3">
                       <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${h.type === 'nabung' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${h.type === 'nabung' ? 'bg-green-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-red-500/10 text-rose-700 dark:text-rose-400'}`}>
                           {h.type === 'nabung' ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                         </div>
                         <div className="min-w-0">
@@ -668,11 +668,11 @@ export default function SavingsPage() {
                       )}
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
-                      <p className={`font-bold text-base ${h.type === 'nabung' ? 'text-green-500' : 'text-red-500'}`}>
+                      <p className={`font-bold text-base ${h.type === 'nabung' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                         {h.type === 'nabung' ? '+' : ''}{formatIDR(h.amount_added)}
                       </p>
                       <div className="flex gap-1 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 focus-within:opacity-100">
-                        <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full text-primary/70 hover:text-primary hover:bg-primary/10" onClick={() => openEditHistory(h)}>
+                        <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full text-primary/70 hover:text-primary-ink hover:bg-primary/10" onClick={() => openEditHistory(h)}>
                           <Pencil className="w-3 h-3" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full text-destructive/50 hover:text-destructive hover:bg-destructive/10" onClick={() => confirmDeleteHistory(h)}>
@@ -742,7 +742,7 @@ export default function SavingsPage() {
                 value={displayHistoryAmountInput}
                 onChange={(e) => handleAmountChange(e, setHistoryAmountInput, setDisplayHistoryAmountInput)}
                 required
-                className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary"
+                className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary-ink"
               />
             </div>
             <div className="space-y-2">

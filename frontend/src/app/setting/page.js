@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Loader2, Plus, Settings2, Star, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,11 +13,12 @@ import { CategoryIcon } from "@/components/CategoryIcon";
 import { CategoryManager } from "@/components/CategoryManager";
 import { useAppData } from "@/components/AppDataProvider";
 import { api } from "@/lib/api";
-import { getPeriodStartDay, savePeriodStartDay, activePeriodMonth } from "@/lib/utils";
+import { savePeriodStartDay, setPeriodStartDay, activePeriodMonth } from "@/lib/utils";
 import { formatShort, formatThousands, digitsOnly, periodLabel } from "@/lib/format";
 
 export default function SettingPage() {
-  const { settings, setSettings, activeWallets, templates, refreshTemplates, notifyChanged } = useAppData();
+  const { settings, setSettings, activeWallets, templates, refreshTemplates, notifyChanged, isShared, space, spaces, refreshSpaces } = useAppData();
+  const personal = spaces.find((s) => s.kind === "personal");
   const [startDay, setStartDay] = useState("1");
   const [activeYm, setActiveYm] = useState("");
   const [chipInput, setChipInput] = useState("");
@@ -24,10 +26,12 @@ export default function SettingPage() {
   const [pw, setPw] = useState({ old: "", new: "", confirm: "" });
   const [pwBusy, setPwBusy] = useState(false);
 
+  // Pengaturan ini untuk ruang Pribadi (ruang bersama diatur di halaman Ruang keluarga)
   useEffect(() => {
-    setStartDay(String(getPeriodStartDay()));
-    setActiveYm(activePeriodMonth());
-  }, []);
+    if (!personal) return;
+    setStartDay(String(personal.period_start_day || 1));
+    setActiveYm(isShared ? "" : activePeriodMonth());
+  }, [personal?.period_start_day, isShared]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveSettings = async (body, msg) => {
     try {
@@ -46,7 +50,10 @@ export default function SettingPage() {
     setStartDay(val);
     try {
       await savePeriodStartDay(val);
-      setActiveYm(activePeriodMonth());
+      // cache periode harus tetap milik ruang yang sedang dibuka
+      if (isShared) setPeriodStartDay(space.period_start_day);
+      await refreshSpaces();
+      setActiveYm(isShared ? "" : activePeriodMonth());
       setSettings((s) => ({ ...s, period_start_day: Number(val) }));
       notifyChanged();
       toast.success(val === "1" ? "Periode mengikuti bulan kalender" : `Periode budget dimulai tiap tanggal ${val}`);
@@ -99,6 +106,12 @@ export default function SettingPage() {
           <CardDescription>Atur tanggal mulai periode, misalnya tanggal gajian. Mulai tanggal itu, transaksi masuk ke periode bulan berikutnya. Tersimpan di akunmu, jadi sama di semua perangkat.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          {isShared && (
+            <p className="text-sm p-3 rounded-xl bg-accent/10">
+              Kamu sedang membuka ruang <b>{space?.name}</b>. Pengaturan di bawah untuk ruang <b>Pribadi</b>; periode ruang bersama diatur di{" "}
+              <Link href="/family" className="font-bold text-primary-ink underline">Ruang keluarga</Link>.
+            </p>
+          )}
           <Select value={startDay} onValueChange={handleStartDayChange}>
             <SelectTrigger className="bg-background/50 h-11 w-full sm:w-64"><SelectValue placeholder="Pilih tanggal" /></SelectTrigger>
             <SelectContent className="bg-card border-primary/20 max-h-72">
@@ -121,7 +134,7 @@ export default function SettingPage() {
           <CardDescription>Kategori pengeluaran & pemasukan berlaku untuk semua bulan.</CardDescription>
         </CardHeader>
         <CardContent>
-          <Button variant="outline" onClick={() => setManagerOpen(true)} className="h-11 rounded-xl border-primary/20 text-primary font-semibold"><Settings2 className="w-4 h-4 mr-1" /> Kelola kategori</Button>
+          <Button variant="outline" onClick={() => setManagerOpen(true)} className="h-11 rounded-xl border-primary/20 text-primary-ink font-semibold"><Settings2 className="w-4 h-4 mr-1" /> Kelola kategori</Button>
         </CardContent>
       </Card>
 
@@ -135,9 +148,9 @@ export default function SettingPage() {
             <Label>Chip nominal cepat</Label>
             <div className="flex flex-wrap gap-2">
               {chips.map((c) => (
-                <span key={c} className="inline-flex items-center gap-1 h-8 pl-3 pr-1 rounded-full bg-primary/10 text-primary text-sm font-bold">
+                <span key={c} className="inline-flex items-center gap-1 h-8 pl-3 pr-1 rounded-full bg-primary/10 text-primary-ink text-sm font-bold">
                   {formatShort(c)}
-                  <button type="button" aria-label={`Hapus ${formatShort(c)}`} onClick={() => removeChip(c)} className="w-6 h-6 rounded-full hover:bg-primary/20 flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>
+                  <button type="button" aria-label={`Hapus ${formatShort(c)}`} onClick={() => removeChip(c)} className="size-8 -mr-1 rounded-full hover:bg-primary/20 flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>
                 </span>
               ))}
             </div>
@@ -173,9 +186,9 @@ export default function SettingPage() {
                       <p className="text-sm font-semibold truncate">{t.name}</p>
                       <p className="text-[11px] text-muted-foreground">{t.amount ? formatShort(t.amount) : "nominal diisi saat catat"} · {t.category_name || "tanpa kategori"}{t.wallet_name ? ` · ${t.wallet_name}` : ""}</p>
                     </div>
-                    <button type="button" aria-label="Naik" disabled={i === 0} onClick={() => moveTemplate(i, -1)} className="w-8 h-8 rounded-full hover:bg-primary/10 disabled:opacity-25 flex items-center justify-center"><ArrowUp className="w-4 h-4" /></button>
-                    <button type="button" aria-label="Turun" disabled={i === templates.length - 1} onClick={() => moveTemplate(i, 1)} className="w-8 h-8 rounded-full hover:bg-primary/10 disabled:opacity-25 flex items-center justify-center"><ArrowDown className="w-4 h-4" /></button>
-                    <button type="button" aria-label="Hapus" onClick={() => deleteTemplate(t)} className="w-8 h-8 rounded-full text-destructive/70 hover:bg-destructive/10 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                    <button type="button" aria-label="Naik" disabled={i === 0} onClick={() => moveTemplate(i, -1)} className="size-11 rounded-full hover:bg-primary/10 disabled:opacity-25 flex items-center justify-center"><ArrowUp className="w-4 h-4" /></button>
+                    <button type="button" aria-label="Turun" disabled={i === templates.length - 1} onClick={() => moveTemplate(i, 1)} className="size-11 rounded-full hover:bg-primary/10 disabled:opacity-25 flex items-center justify-center"><ArrowDown className="w-4 h-4" /></button>
+                    <button type="button" aria-label="Hapus" onClick={() => deleteTemplate(t)} className="size-11 rounded-full text-destructive/70 hover:bg-destructive/10 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 ))}
               </div>

@@ -91,7 +91,7 @@ export function CategoryManager({ open, onOpenChange, initialType = "expense" })
               ))}
             </div>
 
-            <Button onClick={() => setEditor({ open: true, category: null })} variant="outline" className="w-full h-11 rounded-2xl border-dashed border-primary/30 text-primary font-semibold">
+            <Button onClick={() => setEditor({ open: true, category: null })} variant="outline" className="w-full h-11 rounded-2xl border-dashed border-primary/30 text-primary-ink font-semibold">
               <Plus className="w-4 h-4 mr-1" /> Tambah kategori {type === "income" ? "pemasukan" : "pengeluaran"}
             </Button>
 
@@ -127,7 +127,7 @@ export function CategoryManager({ open, onOpenChange, initialType = "expense" })
                       <p className="text-sm font-semibold truncate">{c.name}</p>
                       <p className="text-[11px] text-muted-foreground">{c.tx_count} transaksi</p>
                     </div>
-                    <Button size="sm" variant="ghost" onClick={() => restore(c)} className="h-8 rounded-xl text-primary"><ArchiveRestore className="w-4 h-4 mr-1" /> Aktifkan</Button>
+                    <Button size="sm" variant="ghost" onClick={() => restore(c)} className="h-8 rounded-xl text-primary-ink"><ArchiveRestore className="w-4 h-4 mr-1" /> Aktifkan</Button>
                   </div>
                 ))}
               </div>
@@ -172,7 +172,7 @@ export function CategoryManager({ open, onOpenChange, initialType = "expense" })
 function IconBtn({ children, label, onClick, disabled, danger }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled}
-      className={cn("w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-25", danger ? "text-destructive/70 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary")}>
+      className={cn("size-11 rounded-full flex items-center justify-center disabled:opacity-25", danger ? "text-destructive/70 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary-ink")}>
       {children}
     </button>
   );

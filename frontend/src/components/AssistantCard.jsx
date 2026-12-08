@@ -138,11 +138,11 @@ export function AssistantCard({ summary, stats, transactions, savings, bills, ne
               )}
               {!draft && !justSaved && !kalinSays && insights.items.length > 1 && (
                 <div className="flex items-center justify-end gap-1 mt-1 -mb-1">
-                  <button type="button" aria-label="Info sebelumnya" onClick={() => setIndex((i) => (i - 1 + insights.items.length) % insights.items.length)} className="p-1 rounded-full hover:bg-accent/10 text-accent">
+                  <button type="button" aria-label="Info sebelumnya" onClick={() => setIndex((i) => (i - 1 + insights.items.length) % insights.items.length)} className="size-11 -my-2 flex items-center justify-center rounded-full hover:bg-accent/10 text-accent">
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <span className="text-[11px] text-muted-foreground tabular-nums">{index + 1}/{insights.items.length}</span>
-                  <button type="button" aria-label="Info berikutnya" onClick={() => setIndex((i) => (i + 1) % insights.items.length)} className="p-1 rounded-full hover:bg-accent/10 text-accent">
+                  <button type="button" aria-label="Info berikutnya" onClick={() => setIndex((i) => (i + 1) % insights.items.length)} className="size-11 -my-2 flex items-center justify-center rounded-full hover:bg-accent/10 text-accent">
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -155,7 +155,7 @@ export function AssistantCard({ summary, stats, transactions, savings, bills, ne
           <div className="space-y-2 p-3 rounded-2xl bg-card/80 border border-primary/15">
             <div className="grid grid-cols-2 gap-2">
               <Input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} className="col-span-2 h-10 text-base bg-background/60" placeholder="Catatan" />
-              <Input inputMode="numeric" value={draft.amount ? `Rp ${formatThousands(draft.amount)}` : ""} onChange={(e) => setDraft({ ...draft, amount: Number(digitsOnly(e.target.value)) || 0 })} className="h-10 text-base font-bold text-primary bg-background/60" />
+              <Input inputMode="numeric" value={draft.amount ? `Rp ${formatThousands(draft.amount)}` : ""} onChange={(e) => setDraft({ ...draft, amount: Number(digitsOnly(e.target.value)) || 0 })} className="h-10 text-base font-bold text-primary-ink bg-background/60" />
               <Input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="h-10 text-base bg-background/60" />
               <Select value={draft.category_id ? String(draft.category_id) : ""} onValueChange={(v) => setDraft({ ...draft, category_id: Number(v) })}>
                 <SelectTrigger className="h-10 bg-background/60"><SelectValue placeholder="Kategori" /></SelectTrigger>
@@ -171,7 +171,7 @@ export function AssistantCard({ summary, stats, transactions, savings, bills, ne
                 </SelectContent>
               </Select>
             </div>
-            {draft.is_talangan && <p className="text-xs text-sky-600 dark:text-sky-400 font-semibold">Ditandai talangan (masuk Piutang)</p>}
+            {draft.is_talangan && <p className="text-xs text-sky-700 dark:text-sky-400 font-semibold">Ditandai talangan (masuk Piutang)</p>}
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => { setDraft(null); setKalinSays(null); }} disabled={busy} className="h-10 rounded-xl border-primary/20">
                 <X className="w-4 h-4 mr-1" /> Batal
@@ -184,7 +184,7 @@ export function AssistantCard({ summary, stats, transactions, savings, bills, ne
         ) : (
           <form onSubmit={handleParse} className="flex gap-2">
             <Input value={quickText} onChange={(e) => { setQuickText(e.target.value); if (kalinSays) setKalinSays(null); }}
-              placeholder='Catat cepat: "kopi 25rb" atau "bensin 50rb kemarin"' className="h-11 rounded-2xl bg-card/80 border-accent/20 text-base" enterKeyHint="send" />
+              aria-label="Catat cepat lewat Kalin" placeholder='Catat cepat: "kopi 25rb" atau "bensin 50rb kemarin"' className="h-11 rounded-2xl bg-card/80 border-accent/20 text-base" enterKeyHint="send" />
             <Button type="submit" size="icon" aria-label="Proses" className="h-11 w-11 shrink-0 rounded-2xl bg-gradient-to-br from-primary to-accent">
               <Send className="w-4 h-4" />
             </Button>

@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
       footer={
         <>
           Ingat password?{" "}
-          <Link href="/login" className="text-primary hover:underline font-semibold">
+          <Link href="/login" className="text-primary-ink hover:underline font-semibold">
             Masuk di sini
           </Link>
         </>
@@ -92,7 +92,7 @@ export default function ForgotPasswordPage() {
                 type="button"
                 onClick={copyEmail}
                 aria-label="Salin alamat email admin"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-muted text-primary font-semibold"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-muted text-primary-ink font-semibold"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? "Tersalin" : "Salin"}

@@ -18,9 +18,9 @@ import { cn, todayLocal } from "@/lib/utils";
 import { formatIDR, formatShort, formatDate, formatThousands, digitsOnly, MONTH_NAMES, DAY_SHORT, shiftYm, periodLabel } from "@/lib/format";
 
 const STATUS = {
-  overdue: { label: (b) => `Terlambat ${-b.days_to_due} hari`, cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20" },
-  today: { label: () => "Hari ini", cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20" },
-  soon: { label: (b) => `${b.days_to_due} hari lagi`, cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20" },
+  overdue: { label: (b) => `Terlambat ${-b.days_to_due} hari`, cls: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20" },
+  today: { label: () => "Hari ini", cls: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20" },
+  soon: { label: (b) => `${b.days_to_due} hari lagi`, cls: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20" },
   upcoming: { label: (b) => `${b.days_to_due} hari lagi`, cls: "bg-muted text-muted-foreground border-transparent" },
 };
 
@@ -69,13 +69,13 @@ export default function BillsPage() {
     <div className="max-w-5xl mx-auto p-4 md:p-8 pb-24 space-y-5 text-foreground">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><CalendarClock className="text-primary w-6 h-6" /> Tagihan rutin</h1>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><CalendarClock className="text-primary-ink w-6 h-6" /> Tagihan rutin</h1>
           <p className="text-sm text-muted-foreground">Kalin mengingatkan sebelum jatuh tempo. Tekan &quot;Sudah bayar&quot; untuk mencatatnya.</p>
         </div>
         <Button onClick={() => setEditor({ open: true, bill: null })} className="h-11 rounded-2xl font-bold"><Plus className="w-4 h-4 mr-1" /> Tambah tagihan</Button>
       </div>
 
-      {!data ? <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary animate-spin" /></div> : (
+      {!data ? <div className="py-20 flex justify-center"><Loader2 className="w-10 h-10 text-primary-ink animate-spin" /></div> : (
         <>
           <div className="grid lg:grid-cols-[1fr_1.1fr] gap-5 items-start">
             {/* KALENDER */}
@@ -100,7 +100,7 @@ export default function BillsPage() {
                     return (
                       <button key={key} type="button" onClick={() => setSelectedDay(sel ? null : key)}
                         className={cn("aspect-square rounded-xl flex flex-col items-center justify-center text-sm relative transition-colors",
-                          sel ? "bg-primary text-primary-foreground" : isToday ? "bg-primary/10 font-bold text-primary" : "hover:bg-muted/60")}>
+                          sel ? "bg-primary text-primary-foreground" : isToday ? "bg-primary/10 font-bold text-primary-ink" : "hover:bg-muted/60")}>
                         {i + 1}
                         {list.length > 0 && (
                           <span className="flex gap-0.5 absolute bottom-1">
@@ -126,7 +126,7 @@ export default function BillsPage() {
                         <CategoryIcon icon={b.category_icon || "receipt"} color={b.category_color || "purple"} size="xs" />
                         <span className="flex-1 truncate">{b.name}</span>
                         <span className="font-bold">{formatShort(b.amount)}</span>
-                        {b.calendar.paid && <Check className="w-4 h-4 text-emerald-500" />}
+                        {b.calendar.paid && <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
                       </div>
                     ))}
                   </div>
@@ -184,7 +184,7 @@ function BillRow({ b, inactive = false, onPay, onSkip, onEdit, onDelete }) {
           <span className="font-black">{formatShort(b.amount)}</span>
           <div className="flex items-center gap-0.5">
             {!inactive && (
-              <Button size="sm" onClick={onPay} className={cn("h-8 rounded-xl px-2.5 text-xs font-bold", b.status === "upcoming" && "bg-primary/15 text-primary hover:bg-primary/25 shadow-none")}>
+              <Button size="sm" onClick={onPay} className={cn("h-8 rounded-xl px-2.5 text-xs font-bold", b.status === "upcoming" && "bg-primary/15 text-primary-ink hover:bg-primary/25 shadow-none")}>
                 <Check className="w-3.5 h-3.5 mr-0.5" /> Bayar
               </Button>
             )}
@@ -201,7 +201,7 @@ function BillRow({ b, inactive = false, onPay, onSkip, onEdit, onDelete }) {
 function IconBtn({ children, label, onClick, danger }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick}
-      className={cn("w-8 h-8 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary")}>
+      className={cn("size-11 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary-ink")}>
       {children}
     </button>
   );

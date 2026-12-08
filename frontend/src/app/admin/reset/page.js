@@ -58,7 +58,7 @@ export default function AdminResetPasswordPage() {
         <CardHeader className="space-y-1">
           <div className="flex justify-center mb-2">
             <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
-              <ShieldCheck className="w-6 h-6 text-primary" />
+              <ShieldCheck className="w-6 h-6 text-primary-ink" />
             </div>
           </div>
           <CardTitle className="text-2xl font-bold text-center">Reset Password User</CardTitle>
@@ -111,7 +111,7 @@ export default function AdminResetPasswordPage() {
             <Button type="submit" className="w-full font-bold" disabled={loading}>
               {loading ? "Memproses..." : "Reset Password"}
             </Button>
-            <Link href="/" className="text-sm text-primary hover:underline font-medium">
+            <Link href="/" className="text-sm text-primary-ink hover:underline font-medium">
               Kembali
             </Link>
           </CardFooter>

@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
+import { setPeriodStartDay } from "@/lib/utils";
 import { TransactionForm } from "@/components/TransactionForm";
 import { ScanReceiptDialog } from "@/components/ScanReceiptDialog";
 
@@ -20,6 +21,8 @@ export function AppDataProvider({ children }) {
   const [version, setVersion] = useState(0); // naik setiap ada data transaksi yang berubah
   const [ready, setReady] = useState(false);
   const [txForm, setTxForm] = useState({ open: false });
+  const [spaces, setSpaces] = useState([]);
+  const [spaceId, setSpaceId] = useState(null); // ruang aktif
   const [scanOpen, setScanOpen] = useState(false);
   const loadingRef = useRef(false);
 
@@ -44,16 +47,44 @@ export function AppDataProvider({ children }) {
     if (f) setFrequent(f);
   }, []);
 
+  // Daftar ruang + pilih ruang aktif (yang tersimpan, atau pribadi). Tanggal mulai periode ikut ruang aktif.
+  const refreshSpaces = useCallback(async () => {
+    const list = await api("/spaces").catch(() => null);
+    if (!list?.length) return null;
+    setSpaces(list);
+    const saved = Number(localStorage.getItem("spaceId")) || null;
+    const active = list.find((s) => s.id === saved) || list.find((s) => s.kind === "personal") || list[0];
+    if (active.kind === "personal") localStorage.removeItem("spaceId");
+    else localStorage.setItem("spaceId", String(active.id));
+    setPeriodStartDay(active.period_start_day);
+    setSpaceId(active.id);
+    return list;
+  }, []);
+
   const loadAll = useCallback(async () => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     try {
+      await refreshSpaces(); // dulu, supaya data berikutnya diambil dari ruang yang benar
       await Promise.all([refreshCategories(), refreshWallets(), refreshSettings(), refreshTemplates()]);
       setReady(true);
     } finally {
       loadingRef.current = false;
     }
-  }, [refreshCategories, refreshWallets, refreshSettings, refreshTemplates]);
+  }, [refreshSpaces, refreshCategories, refreshWallets, refreshSettings, refreshTemplates]);
+
+  // Pindah ruang: simpan pilihan, set tanggal periode ruang itu, muat ulang data ruang
+  const switchSpace = useCallback(async (id) => {
+    const target = spaces.find((s) => s.id === id);
+    if (!target) return;
+    if (target.kind === "personal") localStorage.removeItem("spaceId");
+    else localStorage.setItem("spaceId", String(target.id));
+    setPeriodStartDay(target.period_start_day);
+    setSpaceId(target.id);
+    setTxForm({ open: false });
+    await Promise.all([refreshCategories(), refreshTemplates()]);
+    setVersion((v) => v + 1);
+  }, [spaces, refreshCategories, refreshTemplates]);
 
   // Muat saat sudah login; kosongkan saat logout
   useEffect(() => {
@@ -62,7 +93,7 @@ export function AppDataProvider({ children }) {
     if (token && !isPublic && !ready) loadAll();
     if (!token && ready) {
       setReady(false);
-      setCategories([]); setWallets([]); setSettings(null); setTemplates([]); setFrequent([]);
+      setCategories([]); setWallets([]); setSettings(null); setTemplates([]); setFrequent([]); setSpaces([]); setSpaceId(null);
     }
   }, [pathname, ready, loadAll]);
 
@@ -75,13 +106,15 @@ export function AppDataProvider({ children }) {
   const openTxForm = useCallback((opts = {}) => setTxForm({ open: true, tx: opts.tx || null, preset: opts.preset || null }), []);
   const openScan = useCallback(() => setScanOpen(true), []);
 
+  const space = spaces.find((s) => s.id === spaceId) || null;
   const value = useMemo(() => ({
     ready, version, categories, wallets, settings, templates, frequent,
+    spaces, space, spaceId, isShared: space?.kind === "shared", switchSpace, refreshSpaces,
     activeCategories: categories.filter((c) => !c.archived),
     activeWallets: wallets.filter((w) => !w.archived),
     refreshCategories, refreshWallets, refreshSettings, refreshTemplates, loadAll, notifyChanged,
     openTxForm, openScan, setSettings,
-  }), [ready, version, categories, wallets, settings, templates, frequent, refreshCategories, refreshWallets, refreshSettings, refreshTemplates, loadAll, notifyChanged, openTxForm, openScan]);
+  }), [ready, version, categories, wallets, settings, templates, frequent, spaces, space, spaceId, switchSpace, refreshSpaces, refreshCategories, refreshWallets, refreshSettings, refreshTemplates, loadAll, notifyChanged, openTxForm, openScan]);
 
   return (
     <Ctx.Provider value={value}>

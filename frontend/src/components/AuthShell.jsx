@@ -50,7 +50,7 @@ export function AuthShell({
           aria-label={isDark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
           title={isDark ? "Mode terang" : "Mode gelap"}
           style={{ top: "max(1rem, env(safe-area-inset-top))", right: "1rem" }}
-          className="fixed z-20 h-11 w-11 rounded-full flex items-center justify-center bg-card/80 border border-primary/20 shadow-md text-primary hover:bg-primary/10 transition-colors"
+          className="fixed z-20 h-11 w-11 rounded-full flex items-center justify-center bg-card/80 border border-primary/20 shadow-md text-primary-ink hover:bg-primary/10 transition-colors"
         >
           {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
         </button>
@@ -65,7 +65,7 @@ export function AuthShell({
       <div className="relative min-h-full flex items-center justify-center p-4 py-10">
         <div className="w-full max-w-4xl grid md:grid-cols-2 md:min-h-[580px] rounded-[2rem] overflow-hidden border border-primary/15 bg-card/70 backdrop-blur-xl shadow-2xl shadow-accent/10">
           {/* Panel brand (desktop) */}
-          <div className="hidden md:flex flex-col justify-between p-10 bg-gradient-to-br from-primary via-primary/80 to-accent text-white relative overflow-hidden">
+          <div className="hidden md:flex flex-col justify-between p-10 bg-gradient-to-br from-primary via-primary to-accent text-white relative overflow-hidden">
             <div aria-hidden className="absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10" />
             <div aria-hidden className="absolute -left-10 bottom-10 w-40 h-40 rounded-full bg-white/10" />
             <div className="relative flex items-center gap-2 font-black text-xl">

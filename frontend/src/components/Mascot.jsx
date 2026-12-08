@@ -154,8 +154,8 @@ export function Mascot({ mood = "neutral", size = 72, className = "" }) {
       <style>{`
         @keyframes kalinBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }
         @keyframes kalinTwinkle { 0%,100% { opacity: 1; transform: scale(1) } 50% { opacity: .35; transform: scale(.7) } }
-        .kalin-bob { animation: kalinBob 2.6s ease-in-out infinite; will-change: transform; }
-        .kalin-twinkle { transform-box: fill-box; transform-origin: center; animation: kalinTwinkle 1.4s ease-in-out infinite; }
+        .kalin-bob { animation: kalinBob 2.5s ease-in-out 2; will-change: transform; }
+        .kalin-twinkle { transform-box: fill-box; transform-origin: center; animation: kalinTwinkle 1.4s ease-in-out 3; }
         @media (prefers-reduced-motion: reduce) { .kalin-bob, .kalin-twinkle { animation: none; } }
       `}</style>
     </div>

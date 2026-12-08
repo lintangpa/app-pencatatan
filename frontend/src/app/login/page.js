@@ -86,7 +86,7 @@ export default function LoginPage() {
       footer={
         <>
           Belum punya akun?{" "}
-          <Link href="/register" className="text-primary hover:underline font-semibold">
+          <Link href="/register" className="text-primary-ink hover:underline font-semibold">
             Daftar di sini
           </Link>
         </>
@@ -113,7 +113,7 @@ export default function LoginPage() {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <Label htmlFor="password">Password</Label>
-            <Link href="/forgot-password" className="text-xs text-primary hover:underline font-medium">
+            <Link href="/forgot-password" className="text-xs text-primary-ink hover:underline font-medium">
               Lupa password?
             </Link>
           </div>

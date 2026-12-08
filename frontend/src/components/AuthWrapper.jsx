@@ -68,7 +68,7 @@ export function AuthWrapper({ children }) {
   if (isChecking) {
     return (
       <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background text-foreground gap-3">
-        <Loader2 className="w-10 h-10 text-primary animate-spin" />
+        <Loader2 className="w-10 h-10 text-primary-ink animate-spin" />
         <p className="text-xs text-muted-foreground font-semibold">Memuat halaman...</p>
       </div>
     );

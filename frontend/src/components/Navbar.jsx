@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Menu, LayoutDashboard, Settings, History, Target, LogOut, Sun, Moon, PieChart, Plus, ScanLine, PenLine,
-  MoreHorizontal, X, ChartColumn, Wallet, HandCoins, CalendarClock, ArrowLeftRight, Star,
+  MoreHorizontal, X, ChartColumn, Wallet, HandCoins, CalendarClock, ArrowLeftRight, Star, Users,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { formatShort } from "@/lib/format";
 import { useAppData } from "@/components/AppDataProvider";
 import { CategoryIcon } from "@/components/CategoryIcon";
+import { SpaceSwitcher } from "@/components/SpaceSwitcher";
 
 const menuGroups = [
   {
@@ -37,7 +38,10 @@ const menuGroups = [
   },
   {
     title: "Lainnya",
-    items: [{ name: "Pengaturan", path: "/setting", icon: Settings }],
+    items: [
+      { name: "Ruang keluarga", path: "/family", icon: Users },
+      { name: "Pengaturan", path: "/setting", icon: Settings },
+    ],
   },
 ];
 
@@ -82,34 +86,35 @@ export function Navbar() {
     <>
       <header className="fixed top-0 w-full z-50 bg-background/95 border-b border-primary/20">
         <div className="flex h-16 items-center justify-between px-4 md:px-8 max-w-6xl mx-auto">
-          <Link href="/" className="flex items-center gap-2 font-bold text-xl">
+          <Link href="/" className="flex items-center gap-2 font-bold text-xl min-h-11 shrink-0">
             <img src="/hk.png" alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
-            <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">HaloKalin</span>
+            <span className="hidden sm:inline bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">HaloKalin</span>
           </Link>
 
           {/* Navigasi desktop */}
           <nav className="hidden lg:flex items-center gap-1">
             {menuGroups[0].items.concat(menuGroups[1].items.slice(0, 3)).map((item) => (
               <Link key={item.path} href={item.path}
-                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${isPathActive(pathname, item.path) ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}>
+                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${isPathActive(pathname, item.path) ? "bg-primary/10 text-primary-ink" : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}>
                 {item.name}
               </Link>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <SpaceSwitcher />
             {ready && (
               <Button size="sm" onClick={() => openTxForm()} className="hidden md:inline-flex rounded-full h-9 px-4 font-bold bg-gradient-to-r from-primary to-accent shadow-md shadow-primary/20">
                 <Plus className="w-4 h-4 mr-1" /> Catat
               </Button>
             )}
             {mounted && (
-              <Button variant="ghost" size="icon" aria-label="Ganti tema" className="rounded-full hover:bg-primary/20"
+              <Button variant="ghost" size="icon" aria-label="Ganti tema" className="rounded-full hover:bg-primary/20 size-11 shrink-0"
                 onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                {theme === "dark" ? <Sun className="w-5 h-5 text-primary" /> : <Moon className="w-5 h-5 text-primary" />}
+                {theme === "dark" ? <Sun className="w-5 h-5 text-primary-ink" /> : <Moon className="w-5 h-5 text-primary-ink" />}
               </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Menu" className="hover:bg-primary/20 hidden md:inline-flex" onClick={() => setIsOpen(true)}>
+            <Button variant="ghost" size="icon" aria-label="Menu" aria-expanded={isOpen} className="hover:bg-primary/20 hidden md:inline-flex size-11" onClick={() => setIsOpen(true)}>
               <Menu className="w-6 h-6" />
             </Button>
           </div>
@@ -193,14 +198,14 @@ export function Navbar() {
               </div>
             ) : (
               <Link key={item.path} href={item.path}
-                className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold transition-colors ${isPathActive(pathname, item.path) ? "text-primary" : "text-muted-foreground"}`}>
+                className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold transition-colors ${isPathActive(pathname, item.path) ? "text-primary-ink" : "text-muted-foreground"}`}>
                 <item.icon className="w-5 h-5" />
                 {item.name}
               </Link>
             )
           )}
           <button type="button" onClick={() => setIsOpen(true)}
-            className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold ${inMoreMenu.some((i) => isPathActive(pathname, i.path)) ? "text-primary" : "text-muted-foreground"}`}>
+            className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold ${inMoreMenu.some((i) => isPathActive(pathname, i.path)) ? "text-primary-ink" : "text-muted-foreground"}`}>
             <MoreHorizontal className="w-5 h-5" />
             Lainnya
           </button>
@@ -212,9 +217,9 @@ export function Navbar() {
 
 function QuickItem({ icon: Icon, tone, title, sub, onClick }) {
   const tones = {
-    primary: "bg-primary/15 text-primary",
+    primary: "bg-primary/15 text-primary-ink",
     accent: "bg-accent/15 text-accent",
-    sky: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+    sky: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
   };
   return (
     <button type="button" onClick={onClick} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-primary/10 text-left">

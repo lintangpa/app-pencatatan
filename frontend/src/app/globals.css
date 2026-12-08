@@ -34,6 +34,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -54,8 +55,10 @@
   --card-foreground: oklch(0.2 0.02 290);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.02 290);
-  /* Hijau = warna utama (uang, aksi utama) */
-  --primary: oklch(0.6 0.17 158);
+  /* Hijau = warna utama (uang, aksi utama). L 0.52 supaya teks putih di atasnya & teks hijau di latar terang >= 4.5:1 */
+  --primary: oklch(0.52 0.15 158);
+  /* Hijau untuk teks kecil & link */
+  --primary-ink: oklch(0.48 0.14 158);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.95 0.02 300);
   --secondary-foreground: oklch(0.25 0.05 295);
@@ -67,7 +70,7 @@
   --destructive: oklch(0.6 0.2 25);
   --border: oklch(0.91 0.015 300);
   --input: oklch(0.91 0.015 300);
-  --ring: oklch(0.6 0.17 158);
+  --ring: oklch(0.52 0.15 158);
   --chart-1: oklch(0.6 0.17 158);
   --chart-2: oklch(0.55 0.2 295);
   --chart-3: oklch(0.7 0.14 175);
@@ -85,6 +88,7 @@
   --popover-foreground: oklch(0.97 0.005 300);
   --primary: oklch(0.72 0.17 158);
   --primary-foreground: oklch(0.15 0.02 160);
+  --primary-ink: oklch(0.8 0.15 158);
   --secondary: oklch(0.26 0.04 295);
   --secondary-foreground: oklch(0.97 0.005 300);
   --muted: oklch(0.24 0.025 290);
@@ -162,4 +166,10 @@ input[type="date"]::-moz-date-picker {
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* Cincin fokus keyboard yang jelas (di luar layer, supaya menang atas outline-none dari komponen) */
+:where(a, button, summary, [role="button"], [role="option"], [role="tab"], [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }

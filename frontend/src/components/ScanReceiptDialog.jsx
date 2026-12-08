@@ -242,7 +242,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
       <DialogContent className="bg-card border-primary/20 text-card-foreground max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ScanLine className="w-5 h-5 text-primary" /> Scan Nota / Bukti Transfer
+            <ScanLine className="w-5 h-5 text-primary-ink" /> Scan Nota / Bukti Transfer
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Foto struk belanja atau screenshot bukti transfer m-banking / e-wallet, cek hasilnya, lalu simpan. Periodenya mengikuti tanggal transaksi.
@@ -260,7 +260,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
                 onClick={() => cameraInputRef.current?.click()}
                 className="h-auto py-6 rounded-2xl border-primary/20 hover:bg-primary/10 flex flex-col items-center gap-2"
               >
-                <Camera className="w-7 h-7 text-primary" />
+                <Camera className="w-7 h-7 text-primary-ink" />
                 <span className="font-bold">Ambil Foto</span>
               </Button>
               <Button
@@ -268,7 +268,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
                 onClick={() => galleryInputRef.current?.click()}
                 className="h-auto py-6 rounded-2xl border-primary/20 hover:bg-primary/10 flex flex-col items-center gap-2"
               >
-                <ImageUp className="w-7 h-7 text-primary" />
+                <ImageUp className="w-7 h-7 text-primary-ink" />
                 <span className="font-bold">Pilih dari Galeri</span>
               </Button>
             </div>
@@ -283,7 +283,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
         {step === "scanning" && (
           <div className="py-10 flex flex-col items-center gap-4">
             {previewUrl && <img src={previewUrl} alt="Nota" className="max-h-40 rounded-xl border border-primary/10 object-contain" />}
-            <Loader2 className="w-8 h-8 text-primary animate-spin" />
+            <Loader2 className="w-8 h-8 text-primary-ink animate-spin" />
             <p className="text-sm font-medium">{progressLabel}</p>
             <div className="w-full max-w-xs h-2 bg-primary/10 rounded-full overflow-hidden">
               <div className="h-full bg-primary transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -294,7 +294,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
         {step === "review" && (
           <div className="space-y-4 py-2">
             <div className="flex items-center gap-2 flex-wrap text-xs">
-              <span className={`px-2 py-1 rounded-full font-bold ${scanKind === "transfer" ? "bg-accent/15 text-accent" : "bg-primary/10 text-primary"}`}>
+              <span className={`px-2 py-1 rounded-full font-bold ${scanKind === "transfer" ? "bg-accent/15 text-accent" : "bg-primary/10 text-primary-ink"}`}>
                 {scanKind === "transfer" ? "Bukti transfer / pembayaran" : "Struk belanja"}
               </span>
               {store && <span className="text-muted-foreground">{scanKind === "transfer" ? "dari" : "Toko:"} <b className="text-foreground">{store}</b></span>}
@@ -380,13 +380,13 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
                       value={r.amount ? formatIDR(parseInt(r.amount, 10)) : ""}
                       onChange={(e) => updateRow(r.id, { amount: e.target.value.replace(/\D/g, "") })}
                       placeholder="Rp0"
-                      className="bg-background/60 border-primary/10 h-10 font-bold text-primary text-base"
+                      className="bg-background/60 border-primary/10 h-10 font-bold text-primary-ink text-base"
                     />
                     {categorySelect(r.category_id, (val) => updateRow(r.id, { category_id: val }), "Kategori", "bg-background/60")}
                   </div>
                 </div>
               ))}
-              <Button variant="outline" onClick={addRow} className="w-full h-10 rounded-xl border-dashed border-primary/30 text-primary hover:bg-primary/10">
+              <Button variant="outline" onClick={addRow} className="w-full h-10 rounded-xl border-dashed border-primary/30 text-primary-ink hover:bg-primary/10">
                 <Plus className="w-4 h-4 mr-1" /> Tambah item
               </Button>
             </div>
@@ -414,7 +414,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories: allCategorie
                 </div>
               )}
               {totalMismatch && (
-                <p className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400 pt-1">
+                <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400 pt-1">
                   <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   Jumlah item berbeda {formatIDR(Math.abs(receiptTotal - itemsTotal))} dari total nota. Mungkin ada item yang terlewat atau salah baca.
                 </p>

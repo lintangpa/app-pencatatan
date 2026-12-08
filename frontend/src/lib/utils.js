@@ -58,6 +58,7 @@ export function applyServerPeriodStartDay(day) {
 export function clearPeriodStartCache() {
   try {
     localStorage.removeItem(PERIOD_START_KEY);
+    localStorage.removeItem("spaceId"); // ruang aktif ikut direset saat logout
     sessionStorage.removeItem(PERIOD_SYNCED_KEY);
   } catch {}
 }

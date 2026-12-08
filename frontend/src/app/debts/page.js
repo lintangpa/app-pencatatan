@@ -18,7 +18,7 @@ import { cn, todayLocal } from "@/lib/utils";
 import { formatIDR, formatShort, formatDate, formatThousands, digitsOnly, periodLabel } from "@/lib/format";
 
 export default function DebtsPage() {
-  const { ready, version, notifyChanged } = useAppData();
+  const { ready, version, notifyChanged, isShared } = useAppData();
   const [direction, setDirection] = useState("piutang");
   const [status, setStatus] = useState("open");
   const [debts, setDebts] = useState(null);
@@ -70,8 +70,8 @@ export default function DebtsPage() {
     <div className="max-w-4xl mx-auto p-4 md:p-8 pb-24 space-y-5 text-foreground">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><HandCoins className="text-primary w-6 h-6" /> Utang & Piutang</h1>
-          <p className="text-sm text-muted-foreground">Talangan dari transaksi otomatis masuk ke Piutang.</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><HandCoins className="text-primary-ink w-6 h-6" /> Utang & Piutang</h1>
+          <p className="text-sm text-muted-foreground">Talangan dari transaksi otomatis masuk ke Piutang.{isShared && " Utang-piutang selalu pribadi, termasuk talangan yang kamu catat di ruang bersama."}</p>
         </div>
         <Button onClick={() => setEditor({ open: true, debt: null })} className="h-11 rounded-2xl font-bold"><Plus className="w-4 h-4 mr-1" /> Catat utang/piutang</Button>
       </div>
@@ -80,12 +80,12 @@ export default function DebtsPage() {
         <div className="grid grid-cols-2 gap-3">
           <button type="button" onClick={() => setDirection("piutang")} className={cn("text-left rounded-2xl border p-4 transition-colors", direction === "piutang" ? "border-sky-500/50 bg-sky-500/5 ring-2 ring-sky-500/15" : "border-primary/10 bg-card/40")}>
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Piutang (uangmu di orang lain)</p>
-            <p className="text-xl font-black text-sky-600 dark:text-sky-400 mt-1">{formatIDR(summary.piutang)}</p>
+            <p className="text-xl font-black text-sky-700 dark:text-sky-400 mt-1">{formatIDR(summary.piutang)}</p>
             <p className="text-[11px] text-muted-foreground">{summary.piutang_count} belum lunas{summary.talangan_count ? ` · ${summary.talangan_count} talangan` : ""}</p>
           </button>
           <button type="button" onClick={() => setDirection("utang")} className={cn("text-left rounded-2xl border p-4 transition-colors", direction === "utang" ? "border-rose-500/50 bg-rose-500/5 ring-2 ring-rose-500/15" : "border-primary/10 bg-card/40")}>
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Utang (harus kamu bayar)</p>
-            <p className="text-xl font-black text-rose-500 mt-1">{formatIDR(summary.utang)}</p>
+            <p className="text-xl font-black text-rose-700 dark:text-rose-400 mt-1">{formatIDR(summary.utang)}</p>
             <p className="text-[11px] text-muted-foreground">{summary.utang_count} belum lunas</p>
           </button>
         </div>
@@ -97,7 +97,7 @@ export default function DebtsPage() {
         ))}
       </div>
 
-      {!debts ? <div className="py-16 flex justify-center"><Loader2 className="w-10 h-10 text-primary animate-spin" /></div>
+      {!debts ? <div className="py-16 flex justify-center"><Loader2 className="w-10 h-10 text-primary-ink animate-spin" /></div>
         : debts.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground border-2 border-dashed border-primary/10 rounded-3xl px-6">
             {status === "open" ? `Tidak ada ${direction} yang belum lunas. 🎉` : `Belum ada ${direction}.`}
@@ -113,7 +113,7 @@ export default function DebtsPage() {
                     <div className="flex items-start gap-3">
                       {d.is_talangan
                         ? <CategoryIcon icon={d.category_icon} color={d.category_color} size="md" />
-                        : <span className={cn("w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shrink-0", direction === "utang" ? "bg-rose-500/15 text-rose-500" : "bg-sky-500/15 text-sky-600 dark:text-sky-400")}>{(d.person || "?").slice(0, 1).toUpperCase()}</span>}
+                        : <span className={cn("w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shrink-0", direction === "utang" ? "bg-rose-500/15 text-rose-700 dark:text-rose-400" : "bg-sky-500/15 text-sky-700 dark:text-sky-400")}>{(d.person || "?").slice(0, 1).toUpperCase()}</span>}
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold leading-tight">{title(d)}</p>
                         <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -121,9 +121,9 @@ export default function DebtsPage() {
                           {d.wallet_name ? ` · ${d.wallet_name}` : ""}
                         </p>
                         <div className="flex flex-wrap gap-1 mt-1">
-                          {d.settled && <Chip className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="w-3 h-3" /> LUNAS</Chip>}
-                          {!d.settled && d.due_date && <Chip className={d.overdue ? "bg-rose-500/10 text-rose-600 dark:text-rose-400" : "bg-muted text-muted-foreground"}>{d.overdue ? "Lewat jatuh tempo" : "Jatuh tempo"} {formatDate(d.due_date, { day: "numeric", month: "short" })}</Chip>}
-                          {d.is_talangan && <Chip className="bg-sky-500/10 text-sky-600 dark:text-sky-400"><HandCoins className="w-3 h-3" /> TALANGAN</Chip>}
+                          {d.settled && <Chip className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="w-3 h-3" /> LUNAS</Chip>}
+                          {!d.settled && d.due_date && <Chip className={d.overdue ? "bg-rose-500/10 text-rose-700 dark:text-rose-400" : "bg-muted text-muted-foreground"}>{d.overdue ? "Lewat jatuh tempo" : "Jatuh tempo"} {formatDate(d.due_date, { day: "numeric", month: "short" })}</Chip>}
+                          {d.is_talangan && <Chip className="bg-sky-500/10 text-sky-700 dark:text-sky-400"><HandCoins className="w-3 h-3" /> TALANGAN</Chip>}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -157,7 +157,7 @@ export default function DebtsPage() {
                             <span className="text-muted-foreground w-20">{formatDate(p.pay_date, { day: "numeric", month: "short" })}</span>
                             <span className="flex-1 truncate">{p.note || "Pelunasan"}{p.wallet_name ? ` · ${p.wallet_name}` : ""}</span>
                             <span className="font-bold">{formatIDR(p.amount)}</span>
-                            <button type="button" aria-label="Hapus pelunasan" onClick={() => deletePayment(d, p)} className="w-7 h-7 rounded-full text-destructive/60 hover:bg-destructive/10 flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>
+                            <button type="button" aria-label="Hapus pelunasan" onClick={() => deletePayment(d, p)} className="size-11 rounded-full text-destructive/60 hover:bg-destructive/10 flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>
                           </div>
                         ))}
                       </div>
@@ -187,7 +187,7 @@ function Chip({ children, className }) {
 function IconBtn({ children, label, onClick, danger }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick}
-      className={cn("w-8 h-8 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary")}>
+      className={cn("size-11 rounded-full flex items-center justify-center", danger ? "text-destructive/60 hover:bg-destructive/10" : "text-muted-foreground hover:bg-primary/10 hover:text-primary-ink")}>
       {children}
     </button>
   );
