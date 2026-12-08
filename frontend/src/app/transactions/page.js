@@ -223,7 +223,7 @@ export default function TransactionsPage() {
               </span>
               <button type="button" onClick={() => setF((x) => ({ ...x, talangan: x.talangan === "unpaid" ? "all" : "unpaid" }))}
                 className="min-h-11 px-3 rounded-full text-sm font-semibold text-sky-700 dark:text-sky-400 hover:bg-sky-500/10">
-                {f.talangan === "unpaid" ? "Tampilkan semua" : "Lihat"}
+                {f.talangan === "unpaid" ? "Lihat semua transaksi" : "Lihat talangan"}
               </button>
               <button type="button" onClick={() => setSettleOpen(true)} className="min-h-11 px-3 rounded-full text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10">
                 Tandai lunas
