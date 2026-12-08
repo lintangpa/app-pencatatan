@@ -36,7 +36,7 @@ export function AuthWrapper({ children }) {
     const token = localStorage.getItem("token");
     // Normalize path by removing trailing slash unless it's the root path
     const normalizedPath = pathname.endsWith("/") && pathname !== "/" ? pathname.slice(0, -1) : pathname;
-    const isPublicPage = normalizedPath === "/login" || normalizedPath === "/register" || normalizedPath === "/forgot-password";
+    const isPublicPage = ["/login", "/register", "/forgot-password", "/welcome"].includes(normalizedPath);
 
     // Halaman admin reset bisa dibuka baik saat login maupun tidak (dilindungi kode reset)
     const isOpenPage = normalizedPath === "/admin/reset";
@@ -44,7 +44,8 @@ export function AuthWrapper({ children }) {
     if (isOpenPage) {
       setIsChecking(false);
     } else if (!token && !isPublicPage) {
-      router.replace("/login");
+      // Pengunjung baru melihat landing page dulu, bukan langsung form login
+      router.replace("/welcome");
     } else if (token && isPublicPage) {
       router.replace("/");
     } else if (token && !isPeriodStartSynced()) {

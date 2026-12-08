@@ -9,7 +9,7 @@ import { TransactionForm } from "@/components/TransactionForm";
 import { ScanReceiptDialog } from "@/components/ScanReceiptDialog";
 
 const Ctx = createContext(null);
-const PUBLIC = ["/login", "/register", "/forgot-password", "/admin/reset"];
+const PUBLIC = ["/login", "/register", "/forgot-password", "/admin/reset", "/welcome"];
 
 export function AppDataProvider({ children }) {
   const pathname = usePathname();

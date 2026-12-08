@@ -172,7 +172,6 @@ export default function BudgetPage() {
           <section className="space-y-2">
             <div className="flex items-center justify-between px-1">
               <h2 className="font-bold">Jatah per kategori</h2>
-              <span className="text-xs text-muted-foreground">Kosongkan = tanpa jatah</span>
             </div>
             <Card className="rounded-2xl border-primary/10 bg-card/60">
               <CardContent className="p-2 divide-y divide-primary/5">

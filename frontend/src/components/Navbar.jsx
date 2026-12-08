@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Menu, LayoutDashboard, Settings, History, Target, LogOut, Sun, Moon, PieChart, Plus, ScanLine, PenLine,
+  Menu, LayoutDashboard, Settings, History, PiggyBank, LogOut, ChevronDown, Sun, Moon, PieChart, Plus, ScanLine, PenLine,
   MoreHorizontal, X, ChartColumn, Wallet, HandCoins, CalendarClock, ArrowLeftRight, Star, Users,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { clearPeriodStartCache } from "@/lib/utils";
@@ -33,7 +33,7 @@ const menuGroups = [
       { name: "Dompet", path: "/wallets", icon: Wallet },
       { name: "Utang & Piutang", path: "/debts", icon: HandCoins },
       { name: "Tagihan", path: "/bills", icon: CalendarClock },
-      { name: "Tabungan", path: "/savings", icon: Target },
+      { name: "Tabungan", path: "/savings", icon: PiggyBank },
     ],
   },
   {
@@ -47,6 +47,7 @@ const menuGroups = [
 
 const isPathActive = (pathname, path) =>
   path === "/" ? pathname === "/" || pathname === "" : pathname.startsWith(path);
+const inMoreDesktop = (pathname) => menuGroups.slice(1).flatMap((g) => g.items).some((i) => isPathActive(pathname, i.path));
 
 export function Navbar() {
   const pathname = usePathname();
@@ -56,11 +57,21 @@ export function Navbar() {
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => { setIsQuickOpen(false); setIsOpen(false); }, [pathname]);
+  useEffect(() => { setIsQuickOpen(false); setIsOpen(false); setMoreOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
+    const esc = (e) => e.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [moreOpen]);
 
-  const hiddenOn = ["/login", "/register", "/forgot-password", "/admin/reset"];
+  const hiddenOn = ["/login", "/register", "/forgot-password", "/admin/reset", "/welcome"];
   if (hiddenOn.includes(pathname.replace(/\/$/, ""))) return null;
 
   const handleLogout = async () => {
@@ -91,14 +102,38 @@ export function Navbar() {
             <span className="hidden sm:inline bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">HaloKalin</span>
           </Link>
 
-          {/* Navigasi desktop */}
-          <nav className="hidden lg:flex items-center gap-1">
-            {menuGroups[0].items.concat(menuGroups[1].items.slice(0, 3)).map((item) => (
+          {/* Navigasi desktop: 4 menu utama + "Lainnya" (tanpa hamburger) */}
+          <nav aria-label="Navigasi utama" className="hidden lg:flex items-center gap-1">
+            {menuGroups[0].items.map((item) => (
               <Link key={item.path} href={item.path}
-                className={`px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${isPathActive(pathname, item.path) ? "bg-primary/10 text-primary-ink" : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}>
+                className={`whitespace-nowrap px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${isPathActive(pathname, item.path) ? "bg-primary/10 text-primary-ink" : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}>
                 {item.name}
               </Link>
             ))}
+            <div ref={moreRef} className="relative">
+              <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-haspopup="menu" aria-expanded={moreOpen}
+                className={`whitespace-nowrap flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${moreOpen || inMoreDesktop(pathname) ? "bg-primary/10 text-primary-ink" : "text-muted-foreground hover:text-foreground hover:bg-muted/60"}`}>
+                Lainnya <ChevronDown className={`w-4 h-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+              </button>
+              {moreOpen && (
+                <div role="menu" className="absolute left-0 top-full mt-2 w-60 z-[70] bg-card border border-primary/20 rounded-2xl shadow-xl p-1.5">
+                  {menuGroups.slice(1).flatMap((g) => g.items).map((item) => {
+                    const active = isPathActive(pathname, item.path);
+                    return (
+                      <Link key={item.path} href={item.path} role="menuitem"
+                        className={`min-h-11 flex items-center gap-3 px-3 rounded-xl text-sm font-semibold ${active ? "bg-primary/10 text-primary-ink" : "hover:bg-muted/60"}`}>
+                        <item.icon className={`w-4 h-4 ${active ? "" : "text-muted-foreground"}`} /> {item.name}
+                      </Link>
+                    );
+                  })}
+                  <div className="border-t border-primary/10 mt-1 pt-1">
+                    <button type="button" role="menuitem" onClick={handleLogout} className="w-full min-h-11 flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-destructive hover:bg-destructive/10">
+                      <LogOut className="w-4 h-4" /> Logout
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </nav>
 
           <div className="flex items-center gap-1.5 min-w-0">
@@ -114,7 +149,7 @@ export function Navbar() {
                 {theme === "dark" ? <Sun className="w-5 h-5 text-primary-ink" /> : <Moon className="w-5 h-5 text-primary-ink" />}
               </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Menu" aria-expanded={isOpen} className="hover:bg-primary/20 hidden md:inline-flex size-11" onClick={() => setIsOpen(true)}>
+            <Button variant="ghost" size="icon" aria-label="Menu" aria-expanded={isOpen} className="hover:bg-primary/20 hidden md:inline-flex lg:hidden size-11" onClick={() => setIsOpen(true)}>
               <Menu className="w-6 h-6" />
             </Button>
           </div>

@@ -4,7 +4,6 @@
 import { useState } from "react";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Loader2, Merge, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -74,14 +73,14 @@ export function CategoryManager({ open, onOpenChange, initialType = "expense" })
 
   return (
     <>
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="w-full sm:max-w-md bg-card border-primary/20 flex flex-col">
-          <SheetHeader className="border-b border-primary/10">
-            <SheetTitle>Kelola kategori</SheetTitle>
-            <SheetDescription>Kategori berlaku untuk semua bulan. Menghapus kategori yang punya transaksi akan mengarsipkannya.</SheetDescription>
-          </SheetHeader>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="bg-card border-primary/20 sm:max-w-lg max-h-[88dvh] p-0 gap-0 flex flex-col">
+          <DialogHeader className="px-4 pt-4 pb-3 border-b border-primary/10">
+            <DialogTitle>Kelola kategori</DialogTitle>
+            <DialogDescription>Kategori berlaku untuk semua bulan. Menghapus kategori yang punya transaksi akan mengarsipkannya.</DialogDescription>
+          </DialogHeader>
 
-          <div className="px-4 space-y-3 flex-1 overflow-y-auto pb-6">
+          <div className="px-4 pt-3 space-y-3 flex-1 overflow-y-auto pb-6">
             <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-muted/60">
               {[["expense", "Pengeluaran"], ["income", "Pemasukan"]].map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setType(k)}
@@ -133,8 +132,8 @@ export function CategoryManager({ open, onOpenChange, initialType = "expense" })
               </div>
             )}
           </div>
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       <CategoryEditor open={editor.open} onOpenChange={(v) => setEditor((e) => ({ ...e, open: v }))} category={editor.category} type={type}
         onSaved={async () => { await refreshCategories(); notifyChanged(); }} />

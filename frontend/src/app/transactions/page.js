@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { AlertDialog } from "@/components/ui/alert-dialog-custom";
@@ -305,13 +304,13 @@ export default function TransactionsPage() {
       </div>
 
       {/* PANEL FILTER */}
-      <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-sm bg-card border-primary/20 flex flex-col">
-          <SheetHeader className="border-b border-primary/10">
-            <SheetTitle>Filter transaksi</SheetTitle>
-            <SheetDescription>Berlaku langsung pada daftar {periodLabel(period)}.</SheetDescription>
-          </SheetHeader>
-          <div className="flex-1 overflow-y-auto px-4 space-y-5 pb-4">
+      <Dialog open={filterOpen} onOpenChange={setFilterOpen}>
+        <DialogContent className="bg-card border-primary/20 sm:max-w-md max-h-[88dvh] p-0 gap-0 flex flex-col">
+          <DialogHeader className="px-4 pt-4 pb-3 border-b border-primary/10">
+            <DialogTitle>Filter transaksi</DialogTitle>
+            <DialogDescription>Berlaku langsung pada daftar {periodLabel(period)}.</DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto px-4 pt-4 space-y-5 pb-4">
             <div className="space-y-2">
               <p className="text-sm font-semibold">Tipe</p>
               <div className="grid grid-cols-2 gap-2">
@@ -350,8 +349,8 @@ export default function TransactionsPage() {
             <Button variant="outline" onClick={() => setF(EMPTY)} className="h-11 flex-1 border-primary/20">Reset</Button>
             <Button onClick={() => setFilterOpen(false)} className="h-11 flex-1 font-bold">Lihat {filtered.length} transaksi</Button>
           </div>
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!toDelete} onOpenChange={(v) => !v && setToDelete(null)} title="Hapus transaksi?" loading={busy} onConfirm={deleteTx}
         description={toDelete ? `"${toDelete.note || toDelete.category_name || "Transfer"}" sebesar ${formatIDR(toDelete.amount)} dihapus permanen.${toDelete.savings_goal_id ? " Saldo tabungan terkait ikut disesuaikan." : ""}${toDelete.is_talangan ? " Piutang talangannya ikut terhapus." : ""}` : ""} />
