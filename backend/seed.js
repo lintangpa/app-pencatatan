@@ -1,137 +1,184 @@
-// Seeder data contoh untuk pengembangan lokal.
-// Membuat user "tes" (password "tes") beserta budget 3 bulan, kategori, transaksi,
-// reimburse, tabungan, dan catatan. Data lama milik user "tes" dihapus dulu, jadi aman dijalankan ulang.
+// Seeder data contoh untuk pengembangan lokal (model v2: kategori permanen).
+// Membuat user "tes" (password "tes") beserta 3 periode transaksi, kategori, dompet, transfer,
+// talangan, utang & piutang, favorit, tagihan rutin, tabungan, dan catatan.
+// Data lama milik user "tes" dihapus dulu, jadi aman dijalankan ulang.
 //
 //   cd backend && npm run seed
 //
 // JANGAN dijalankan di database production.
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const { runMigrations } = require('./migrations');
+const { ensurePeriod } = require('./lib/period');
+const { ymd } = require('./lib/helpers');
 
 const USERNAME = 'tes';
 const PASSWORD = 'tes';
 
-const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-// Kategori & pola pengeluaran per bulan
-const CATEGORIES = [
-    { name: 'Makan', budget: 1500000, items: [['Makan siang', 25000, 45000], ['Kopi', 18000, 35000], ['Sarapan', 12000, 25000], ['Makan malam', 30000, 60000]], perMonth: 22 },
-    { name: 'Transportasi', budget: 600000, items: [['Bensin', 40000, 80000], ['Parkir', 3000, 10000], ['Ojol', 15000, 40000]], perMonth: 10 },
-    { name: 'Uang Belanja', budget: 1200000, items: [['Belanja Indomaret', 50000, 150000], ['Sayur & buah', 30000, 80000], ['Sabun & sampo', 25000, 60000]], perMonth: 7 },
-    { name: 'Tagihan', budget: 900000, items: [['Listrik', 250000, 350000], ['Internet', 330000, 330000], ['Pulsa', 50000, 100000]], perMonth: 3 },
-    { name: 'Hiburan', budget: 400000, items: [['Nonton bioskop', 50000, 100000], ['Langganan streaming', 54000, 54000], ['Jajan', 15000, 40000]], perMonth: 4 },
+// [nama, ikon, warna, jatah per bulan, [catatan, min, max][], kali per bulan, dompet]
+const EXPENSE = [
+    ['Makan', 'utensils', 'orange', 1500000, [['Makan siang', 25000, 45000], ['Sarapan', 12000, 25000], ['Makan malam', 30000, 60000]], 20, 'GoPay'],
+    ['Kopi & Jajan', 'coffee', 'amber', 400000, [['Kopi susu', 18000, 18000], ['Jajan sore', 10000, 25000]], 10, 'GoPay'],
+    ['Transportasi', 'bike', 'blue', 600000, [['Bensin', 40000, 80000], ['Parkir', 2000, 2000], ['Ojol', 15000, 40000]], 10, 'Tunai'],
+    ['Belanja', 'shopping-basket', 'green', 1200000, [['Belanja Indomaret', 50000, 150000], ['Sayur & buah', 30000, 80000], ['Sabun & sampo', 25000, 60000]], 7, 'BCA'],
+    ['Tagihan', 'receipt', 'purple', 900000, [], 0, 'BCA'],
+    ['Hiburan', 'clapperboard', 'pink', 400000, [['Nonton bioskop', 50000, 100000], ['Langganan streaming', 54000, 54000]], 3, 'BCA'],
+    ['Kesehatan', 'heart-pulse', 'red', 200000, [['Obat flu', 25000, 60000]], 1, 'Tunai'],
+    ['Tabungan', 'piggy-bank', 'purple', 1000000, [], 0, 'BCA'],
 ];
+const INCOME = [['Gaji', 'wallet', 'green'], ['Bonus', 'gift', 'purple'], ['Pemasukan lain', 'circle-plus', 'teal']];
+const WALLETS = [['Tunai', 'cash', 'banknote', 'green', 300000], ['BCA', 'bank', 'landmark', 'blue', 2500000], ['GoPay', 'ewallet', 'smartphone', 'teal', 150000]];
 
 // Random yang bisa diulang (hasil seeder sama setiap dijalankan)
-let seed = 20261121;
+let seed = 20261208;
 const rand = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const between = (min, max) => Math.round((min + rand() * (max - min)) / 500) * 500;
 
 async function main() {
+    await runMigrations();
     const conn = await db.getConnection();
     try {
         await conn.beginTransaction();
 
-        // 1. reset user tes
+        // 1. reset user tes (kategori, dompet, transaksi, utang, tagihan, tabungan ikut terhapus lewat CASCADE)
         const [existing] = await conn.query('SELECT id FROM users WHERE username = ?', [USERNAME]);
-        if (existing.length > 0) {
-            const uid = existing[0].id;
-            // savings_histories ikut terhapus lewat CASCADE dari savings_goals; transaksi lewat CASCADE dari users
-            await conn.query('DELETE FROM notes WHERE user_id = ?', [uid]);
-            await conn.query('DELETE FROM users WHERE id = ?', [uid]);
+        if (existing[0]) {
+            await conn.query('DELETE FROM notes WHERE user_id = ?', [existing[0].id]);
+            await conn.query('DELETE FROM users WHERE id = ?', [existing[0].id]);
         }
-        const hash = await bcrypt.hash(PASSWORD, 10);
-        const [userRes] = await conn.query('INSERT INTO users (username, password) VALUES (?, ?)', [USERNAME, hash]);
-        const userId = userRes.insertId;
+        const [u] = await conn.query('INSERT INTO users (username, password, period_start_day) VALUES (?, ?, 1)', [USERNAME, await bcrypt.hash(PASSWORD, 10)]);
+        const userId = u.insertId;
 
-        // 2. tabungan
-        const goals = [
-            { name: 'Dana Darurat', target: 10000000, deadline: null },
-            { name: 'Liburan ke Bali', target: 5000000, deadline: '2027-06-30' },
-            { name: 'Laptop Baru', target: 12000000, deadline: '2027-03-31' },
-        ];
-        const goalIds = {};
-        for (const g of goals) {
-            const [r] = await conn.query('INSERT INTO savings_goals (user_id, name, target_amount, deadline) VALUES (?, ?, ?, ?)', [userId, g.name, g.target, g.deadline]);
-            goalIds[g.name] = r.insertId;
+        // 2. kategori, dompet
+        const cat = {};
+        for (const [i, [name, icon, color]] of EXPENSE.entries()) {
+            const [r] = await conn.query('INSERT INTO categories (user_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)', [userId, 'expense', name, icon, color, i]);
+            cat[name] = r.insertId;
+        }
+        for (const [i, [name, icon, color]] of INCOME.entries()) {
+            const [r] = await conn.query('INSERT INTO categories (user_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)', [userId, 'income', name, icon, color, i]);
+            cat[name] = r.insertId;
+        }
+        const wallet = {};
+        for (const [i, [name, kind, icon, color, initial]] of WALLETS.entries()) {
+            const [r] = await conn.query('INSERT INTO wallets (user_id, name, kind, icon, color, initial_balance, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)', [userId, name, kind, icon, color, initial, i]);
+            wallet[name] = r.insertId;
+        }
+        await conn.query('UPDATE users SET default_wallet_id = ? WHERE id = ?', [wallet.GoPay, userId]);
+
+        // 3. tabungan
+        const goals = [['Dana Darurat', 10000000, null], ['Liburan ke Bali', 5000000, '2027-06-30'], ['Laptop Baru', 12000000, '2027-03-31']];
+        const goalId = {};
+        for (const [name, target, deadline] of goals) {
+            const [r] = await conn.query('INSERT INTO savings_goals (user_id, name, target_amount, deadline) VALUES (?, ?, ?, ?)', [userId, name, target, deadline]);
+            goalId[name] = r.insertId;
         }
         const addSaving = async (goal, amount, note, date, transactionId = null) => {
-            await conn.query(
-                "INSERT INTO savings_histories (savings_goal_id, amount_added, type, note, transaction_id, created_at) VALUES (?, ?, ?, ?, ?, TIMESTAMP(?, '10:00:00'))",
-                [goalIds[goal], amount, amount >= 0 ? 'nabung' : 'tarik', note, transactionId, date]
-            );
-            await conn.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [amount, goalIds[goal]]);
+            await conn.query("INSERT INTO savings_histories (savings_goal_id, amount_added, type, note, transaction_id, created_at) VALUES (?, ?, ?, ?, ?, TIMESTAMP(?, '10:00:00'))",
+                [goalId[goal], amount, amount >= 0 ? 'nabung' : 'tarik', note, transactionId, date]);
+            await conn.query('UPDATE savings_goals SET current_amount = current_amount + ? WHERE id = ?', [amount, goalId[goal]]);
         };
 
-        // 3. budget 3 bulan terakhir (2 bulan lalu, bulan lalu, bulan ini)
+        // 4. tiga periode: 2 bulan lalu, bulan lalu, bulan ini
         const today = new Date();
         for (let offset = -2; offset <= 0; offset++) {
             const first = new Date(today.getFullYear(), today.getMonth() + offset, 1);
-            const month = first.getMonth() + 1;
-            const year = first.getFullYear();
+            const year = first.getFullYear(), month = first.getMonth() + 1;
             const lastDay = offset === 0 ? today.getDate() : new Date(year, month, 0).getDate();
             const scale = offset === 0 ? lastDay / new Date(year, month, 0).getDate() : 1;
+            const period = await ensurePeriod(conn, userId, year, month);
+            const date = (day) => ymd(new Date(year, month - 1, Math.min(day, lastDay)));
 
-            const savingsBudget = 1000000;
-            const maxBudget = CATEGORIES.reduce((a, c) => a + c.budget, 0) + savingsBudget;
-            const [mRes] = await conn.query('INSERT INTO month_budgets (user_id, month, year, max_budget) VALUES (?, ?, ?, ?)', [userId, month, year, maxBudget]);
-            const monthId = mRes.insertId;
-
-            const addTx = async (catId, type, amount, day, note, opts = {}) => {
-                const [t] = await conn.query(
-                    `INSERT INTO transactions (user_id, month_budget_id, category_budget_id, type, amount, transaction_date, note, is_reimbursed, reimburse_paid_at, is_savings)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                    [userId, monthId, catId, type, amount, ymd(new Date(year, month - 1, day)), note,
-                        opts.reimburse ? 1 : 0, opts.paidAt || null, opts.savings ? 1 : 0]
-                );
+            const addTx = async (type, categoryName, amount, day, note, opts = {}) => {
+                const [t] = await conn.query(`
+                    INSERT INTO transactions (user_id, month_budget_id, category_id, type, amount, transaction_date, note, wallet_id, to_wallet_id, is_savings)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [userId, period.id, categoryName ? cat[categoryName] : null, type, amount, date(day), note,
+                        opts.wallet ? wallet[opts.wallet] : null, opts.toWallet ? wallet[opts.toWallet] : null, opts.savings ? 1 : 0]);
                 return t.insertId;
             };
 
-            // kategori + pengeluaran acak
-            for (const c of CATEGORIES) {
-                const [cRes] = await conn.query('INSERT INTO category_budgets (month_budget_id, name, budget_amount) VALUES (?, ?, ?)', [monthId, c.name, c.budget]);
-                const count = Math.max(1, Math.round(c.perMonth * scale));
+            // dana bulan & jatah kategori
+            await conn.query('UPDATE month_budgets SET max_budget = 0 WHERE id = ?', [period.id]);
+            for (const [name, , , budget] of EXPENSE) {
+                await conn.query('INSERT INTO category_budgets (month_budget_id, category_id, name, budget_amount) VALUES (?, ?, ?, ?)', [period.id, cat[name], name, budget]);
+            }
+
+            // pemasukan
+            await addTx('income', 'Gaji', 7500000, 1, 'Gaji bulanan', { wallet: 'BCA' });
+            if (offset === -1) await addTx('income', 'Bonus', 1000000, 20, 'Bonus proyek', { wallet: 'BCA' });
+            if (offset === -2) await addTx('income', 'Pemasukan lain', 250000, 12, 'Cashback belanja', { wallet: 'GoPay' });
+
+            // isi saldo dompet
+            await addTx('transfer', null, 500000, 2, 'Top up GoPay', { wallet: 'BCA', toWallet: 'GoPay' });
+            await addTx('transfer', null, 300000, 3, 'Tarik tunai', { wallet: 'BCA', toWallet: 'Tunai' });
+
+            // pengeluaran acak
+            for (const [name, , , , items, perMonth, w] of EXPENSE) {
+                const count = items.length ? Math.max(1, Math.round(perMonth * scale)) : 0;
                 for (let i = 0; i < count; i++) {
-                    const [label, min, max] = c.items[Math.floor(rand() * c.items.length)];
-                    const day = 1 + Math.floor(rand() * lastDay);
-                    await addTx(cRes.insertId, 'expense', between(min, max), day, label);
-                }
-                // reimburse kantor di kategori Makan
-                if (c.name === 'Makan') {
-                    const paid = offset < 0; // bulan-bulan lalu sudah lunas, bulan ini masih perlu dibayar
-                    await addTx(cRes.insertId, 'expense', 185000, Math.min(8, lastDay), 'Makan dengan klien', {
-                        reimburse: true,
-                        paidAt: paid ? `${ymd(new Date(year, month, 5))} 09:00:00` : null,
-                    });
-                    if (lastDay >= 15) {
-                        await addTx(cRes.insertId, 'expense', 96000, 15, 'Konsumsi rapat', { reimburse: true, paidAt: paid ? `${ymd(new Date(year, month, 5))} 09:00:00` : null });
-                    }
-                }
-                // pemasukan tambahan (menambah budget kategori & bulan)
-                if (c.name === 'Uang Belanja' && offset === -1) {
-                    await addTx(cRes.insertId, 'income', 250000, 20, 'Cashback belanja');
-                    await conn.query('UPDATE category_budgets SET budget_amount = budget_amount + 250000 WHERE id = ?', [cRes.insertId]);
-                    await conn.query('UPDATE month_budgets SET max_budget = max_budget + 250000 WHERE id = ?', [monthId]);
+                    const [label, min, max] = items[Math.floor(rand() * items.length)];
+                    await addTx('expense', name, between(min, max), 1 + Math.floor(rand() * lastDay), label, { wallet: w });
                 }
             }
 
-            // kategori tabungan: alokasi bulanan ke "Dana Darurat" (di luar budget pengeluaran)
-            const [sRes] = await conn.query('INSERT INTO category_budgets (month_budget_id, name, budget_amount) VALUES (?, ?, ?)', [monthId, 'Tabungan', savingsBudget]);
-            const allocNote = 'Alokasi savings dari : Tabungan';
-            const allocTx = await addTx(sRes.insertId, 'expense', savingsBudget, 1, allocNote, { savings: true });
-            await addSaving('Dana Darurat', savingsBudget, allocNote, ymd(new Date(year, month - 1, 1)), allocTx);
+            // tagihan (dicatat dari fitur Tagihan, kecuali bulan ini yang belum lewat)
+            if (offset < 0 || lastDay >= 5) await addTx('expense', 'Tagihan', 330000, 5, 'Internet', { wallet: 'BCA' });
+            if (offset < 0 || lastDay >= 20) await addTx('expense', 'Tagihan', between(250000, 350000), 20, 'Listrik', { wallet: 'BCA' });
 
-            // tabungan manual
-            await addSaving('Liburan ke Bali', 750000, 'Sisa gaji', ymd(new Date(year, month - 1, Math.min(10, lastDay))));
-            if (offset === -1) await addSaving('Laptop Baru', 2000000, 'Bonus proyek', ymd(new Date(year, month - 1, 18)));
-            if (offset === 0) await addSaving('Liburan ke Bali', -200000, 'Bayar DP tiket', ymd(new Date(year, month - 1, Math.min(3, lastDay))));
+            // talangan: bulan-bulan lalu sudah lunas, bulan ini belum
+            const talangan = [[185000, 8, 'Makan dengan klien', 'Kantor'], [96000, 15, 'Konsumsi rapat', 'Kantor']];
+            for (const [amount, day, note, person] of talangan) {
+                if (day > lastDay) continue;
+                const txId = await addTx('expense', 'Makan', amount, day, note, { wallet: 'BCA' });
+                const settled = offset < 0 ? `${ymd(new Date(year, month, 5))} 09:00:00` : null;
+                const [d] = await conn.query(`
+                    INSERT INTO debts (user_id, direction, person, amount, note, debt_date, source_transaction_id, settled_at)
+                    VALUES (?, 'piutang', ?, ?, ?, ?, ?, ?)`, [userId, person, amount, note, date(day), txId, settled]);
+                await conn.query('UPDATE transactions SET debt_id = ?, is_reimbursed = 1 WHERE id = ?', [d.insertId, txId]);
+                if (settled) await conn.query('INSERT INTO debt_payments (debt_id, amount, pay_date, wallet_id, note) VALUES (?, ?, ?, ?, ?)', [d.insertId, amount, ymd(new Date(year, month, 5)), wallet.BCA, 'Pelunasan']);
+            }
+
+            // sisihkan ke Dana Darurat (tidak mengurangi sisa budget bulanan)
+            const allocTx = await addTx('expense', 'Tabungan', 1000000, 1, 'Ditabung ke Dana Darurat', { savings: true, wallet: 'BCA' });
+            await addSaving('Dana Darurat', 1000000, 'Ditabung ke Dana Darurat', date(1), allocTx);
+            await addSaving('Liburan ke Bali', 750000, 'Sisa gaji', date(10));
+            if (offset === -1) await addSaving('Laptop Baru', 2000000, 'Bonus proyek', date(18));
+            if (offset === 0) await addSaving('Liburan ke Bali', -200000, 'Bayar DP tiket', date(3));
         }
-
-        // Dana Darurat dibuat hampir tercapai supaya Kalin bisa terlihat "kagum"
+        // Dana Darurat hampir tercapai supaya Kalin bisa terlihat "kagum"
         await addSaving('Dana Darurat', 5000000, 'Saldo awal', ymd(new Date(today.getFullYear(), today.getMonth() - 3, 28)));
 
-        // 4. catatan
+        // 5. utang & piutang biasa
+        const todayStr = ymd(today);
+        const [p1] = await conn.query(`INSERT INTO debts (user_id, direction, person, amount, note, debt_date, due_date, wallet_id) VALUES (?, 'piutang', 'Budi', 500000, 'Pinjam buat servis motor', ?, ?, ?)`,
+            [userId, ymd(new Date(today.getFullYear(), today.getMonth() - 1, 12)), ymd(new Date(today.getFullYear(), today.getMonth() + 1, 1)), wallet.BCA]);
+        await conn.query('INSERT INTO debt_payments (debt_id, amount, pay_date, wallet_id, note) VALUES (?, 200000, ?, ?, ?)', [p1.insertId, todayStr, wallet.BCA, 'Cicilan pertama']);
+        await conn.query(`INSERT INTO debts (user_id, direction, person, amount, note, debt_date, due_date, wallet_id) VALUES (?, 'utang', 'Kak Rina', 300000, 'Patungan kado', ?, NULL, ?)`,
+            [userId, todayStr, wallet.Tunai]);
+
+        // 6. favorit & tagihan rutin
+        const templates = [['Kopi susu', 'expense', 18000, 'Kopi & Jajan', 'GoPay'], ['Parkir', 'expense', 2000, 'Transportasi', 'Tunai'], ['Bensin', 'expense', 50000, 'Transportasi', 'Tunai'], ['Belanja Indomaret', 'expense', null, 'Belanja', 'BCA']];
+        for (const [i, [name, type, amount, c, w]] of templates.entries()) {
+            await conn.query('INSERT INTO transaction_templates (user_id, name, type, amount, category_id, wallet_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)', [userId, name, type, amount, cat[c], wallet[w], i]);
+        }
+        const startBills = ymd(new Date(today.getFullYear(), today.getMonth() - 2, 1));
+        const curCycle = (offsetMonths) => { const d = new Date(today.getFullYear(), today.getMonth() + offsetMonths, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+        const bills = [
+            ['Internet', 330000, 5, today.getDate() >= 5 ? curCycle(0) : curCycle(-1)],
+            ['Listrik', 300000, 20, today.getDate() >= 20 ? curCycle(0) : curCycle(-1)],
+            ['Kos', 1500000, Math.min(today.getDate() + 2, 28), curCycle(-1)],
+            ['Spotify', 54990, 25, null],
+        ];
+        for (const [name, amount, day, paidCycle] of bills) {
+            await conn.query(`
+                INSERT INTO bills (user_id, name, amount, category_id, wallet_id, frequency, day_of_month, start_date, last_paid_cycle)
+                VALUES (?, ?, ?, ?, ?, 'monthly', ?, ?, ?)`,
+                [userId, name, amount, cat[name === 'Spotify' ? 'Hiburan' : 'Tagihan'], wallet.BCA, day, name === 'Spotify' ? todayStr : startBills, paidCycle]);
+        }
+
+        // 7. catatan
         await conn.query('INSERT INTO notes (user_id, title, content) VALUES (?, ?, ?), (?, ?, ?)', [
             userId, 'Ingat bayar BPJS', 'Tanggal 10 setiap bulan',
             userId, 'Rencana liburan', 'Cek harga tiket pesawat ke Bali bulan depan',
@@ -141,7 +188,7 @@ async function main() {
         console.log(`Seeder selesai. Login dengan username "${USERNAME}" dan password "${PASSWORD}".`);
     } catch (err) {
         await conn.rollback().catch(() => {});
-        console.error('Seeder gagal:', err.message);
+        console.error('Seeder gagal:', err);
         process.exitCode = 1;
     } finally {
         conn.release();
