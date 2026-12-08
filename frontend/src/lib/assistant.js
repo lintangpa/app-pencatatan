@@ -1,5 +1,4 @@
 // Logika asisten "Kalin" (tanpa AI): sapaan, insight keuangan, dan parser catat cepat.
-import { getPeriodStartDay } from "@/lib/utils";
 
 const MONTH_NAMES = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -28,149 +27,142 @@ export function greeting(now = new Date()) {
   return { text: "Selamat malam", emoji: "🌙" };
 }
 
-// ---------------- Periode ----------------
-// Rentang tanggal periode untuk budget bulan (year, month) sesuai tanggal mulai periode
-export function periodRange(year, month, startDay = getPeriodStartDay()) {
-  if (startDay <= 1) {
-    return { start: new Date(year, month - 1, 1), end: new Date(year, month, 0) };
-  }
-  return { start: new Date(year, month - 2, startDay), end: new Date(year, month - 1, startDay - 1) };
-}
-
 const dayDiff = (a, b) => Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+
+const nextYm = (ym) => {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const ymLabel = (ym) => {
+  const [y, m] = ym.split("-").map(Number);
+  return `${MONTH_NAMES[m - 1]} ${y}`;
+};
 
 // ---------------- Insight ----------------
 const MOOD_PRIORITY = { worried: 5, celebrate: 4, amazed: 3, happy: 2, neutral: 1, sleepy: 0 };
 
 /**
+ * Insight dari ringkasan periode (GET /periods/:ym) & data pendukung.
  * @returns {{ mood: string, items: { id: string, mood: string, text: string, action?: { label: string, type: string, payload?: any } }[] }}
  */
-export function buildInsights({ summary, transactions = [], months = [], savings = [], period, now = new Date() }) {
+export function buildInsights({ summary, stats = null, transactions = [], savings = [], bills = [], frequent = [], templates = [], nextHasBudget = true, now = new Date() }) {
   const items = [];
-  if (!period) return { mood: "neutral", items };
-  const { year, month } = period;
-  const startDay = getPeriodStartDay();
-  const { start, end } = periodRange(year, month, startDay);
-  const totalDays = dayDiff(start, end) + 1;
-  const elapsed = Math.min(Math.max(dayDiff(start, now) + 1, 1), totalDays);
-  const daysLeft = Math.max(dayDiff(now, end), 0);
-  const label = `${MONTH_NAMES[month - 1]} ${year}`;
-  const activeMonth = months.find((m) => m.month === month && m.year === year);
-
-  // 1. Budget bulan belum dibuat
-  if (!activeMonth) {
-    items.push({
-      id: "no-budget",
-      mood: "worried",
-      text: `Budget ${label} belum dibuat. Mau kubuatkan dari bulan sebelumnya?`,
-      action: { label: "Buat budget", type: "copy-month", payload: { year, month } },
-    });
-    return { mood: "worried", items };
-  }
-
+  if (!summary?.period) return { mood: "neutral", items };
+  const { period, totals, categories = [], talangan } = summary;
+  const label = ymLabel(period.key);
   const expenses = transactions.filter((t) => t.type === "expense" && !t.is_savings);
-  const spent = summary?.total_expense || 0;
-  const maxBudget = summary?.max_budget || 0;
+  const hasBudget = totals.dana > 0 || totals.allocated > 0;
 
-  // 2. Belum ada catatan
-  if (transactions.length === 0) {
+  // 1. Belum ada catatan
+  if (totals.tx_count === 0) {
     items.push({ id: "empty", mood: "sleepy", text: "Belum ada transaksi di periode ini. Yuk mulai catat, ketik saja di bawah, misalnya \"kopi 25rb\"." });
   }
 
-  // 3. Total budget & proyeksi
-  if (maxBudget > 0 && spent > maxBudget) {
-    items.push({ id: "over", mood: "worried", text: `Pengeluaran ${label} sudah lewat budget ${idr(spent - maxBudget)}. Coba rem dulu ya.` });
-  } else if (maxBudget > 0 && spent > 0 && now >= start) {
-    const perDay = spent / elapsed;
-    const projected = perDay * totalDays;
-    if (projected > maxBudget && daysLeft > 0) {
-      const runOutDay = new Date(start);
-      runOutDay.setDate(start.getDate() + Math.floor(maxBudget / perDay));
-      items.push({
-        id: "burn",
-        mood: "worried",
-        text: `Rata-rata pengeluaranmu ${idr(perDay)}/hari. Kalau begini terus, budget habis sekitar ${runOutDay.getDate()} ${MONTH_NAMES[runOutDay.getMonth()]}.`,
-      });
-    } else {
-      const safePerDay = daysLeft > 0 ? (maxBudget - spent) / daysLeft : 0;
-      items.push({
-        id: "safe",
-        mood: "happy",
-        text: daysLeft > 0
-          ? `Pengeluaranmu masih aman 👍 Sisa ${idr(maxBudget - spent)} untuk ${daysLeft} hari, kira-kira ${idr(safePerDay)}/hari.`
-          : `Periode ${label} hampir selesai dan budget masih aman. Mantap!`,
-      });
+  // 2. Budget periode belum diatur
+  if (!hasBudget) {
+    items.push(summary.copy_source
+      ? { id: "no-budget", mood: "neutral", text: `Budget ${label} belum diatur. Mau kusalin dari ${ymLabel(summary.copy_source)}?`, action: { label: "Salin budget", type: "copy-budget", payload: period.key } }
+      : { id: "no-budget", mood: "neutral", text: `Budget ${label} belum diatur. Atur dana & jatah per kategori supaya aku bisa bantu mengingatkan.`, action: { label: "Atur budget", type: "go", payload: "/management" } });
+  }
+
+  // 3. Aman sampai gajian / proyeksi
+  if (totals.dana > 0 && period.is_current) {
+    if (totals.sisa < 0) {
+      items.push({ id: "over", mood: "worried", text: `Pengeluaran ${label} sudah lewat ${idr(-totals.sisa)} dari dana bulan ini. Coba rem dulu ya.` });
+    } else if (totals.expense > 0) {
+      const projected = totals.avg_per_day * period.days;
+      if (projected > totals.dana && period.days_left > 1) {
+        const run = new Date(period.start + "T00:00:00");
+        run.setDate(run.getDate() + Math.floor(totals.dana / Math.max(totals.avg_per_day, 1)));
+        items.push({ id: "burn", mood: "worried", text: `Rata-rata pengeluaranmu ${idr(totals.avg_per_day)}/hari. Kalau begini terus, dana habis sekitar ${run.getDate()} ${MONTH_NAMES[run.getMonth()]}.` });
+      } else {
+        items.push({
+          id: "safe",
+          mood: "happy",
+          text: period.days_left > 0
+            ? `Aman sampai gajian 👍 Sisa ${idr(totals.sisa)} untuk ${period.days_left} hari, jatah jajanmu sekitar ${idr(totals.per_day_left)}/hari.`
+            : `Periode ${label} selesai hari ini dan dana masih aman. Mantap!`,
+        });
+      }
     }
   }
 
-  // 4. Kategori menipis / lewat budget
-  const cats = (summary?.detail_kategori || []).filter((c) => c.budget_amount > 0);
-  // "terpakai" kategori = pengeluaran + yang ditabung dari kategori itu
-  const used = (c) => c.total_spent + (c.total_saved || 0);
-  const overCats = cats.filter((c) => used(c) > c.budget_amount && c.total_spent > 0);
-  const lowCats = cats.filter((c) => used(c) <= c.budget_amount && (c.budget_amount - used(c)) / c.budget_amount < 0.2 && c.total_spent > 0);
-  if (overCats.length > 0) {
-    const c = overCats[0];
-    items.push({ id: `over-${c.id}`, mood: "worried", text: `Kategori ${c.name} sudah lewat ${idr(used(c) - c.budget_amount)} dari budgetnya.${overCats.length > 1 ? ` (+${overCats.length - 1} kategori lain)` : ""}` });
-  } else if (lowCats.length > 0 && daysLeft > 2) {
-    const c = lowCats[0];
-    const pct = Math.round(((c.budget_amount - used(c)) / c.budget_amount) * 100);
-    items.push({ id: `low-${c.id}`, mood: "worried", text: `Budget ${c.name} tinggal ${pct}% (${idr(c.budget_amount - used(c))}), padahal masih ${daysLeft} hari lagi.` });
+  // 4. Kategori lewat 100% / sudah 85%
+  const budgeted = categories.filter((c) => c.type === "expense" && c.budget_amount > 0);
+  const over = budgeted.filter((c) => c.used_pct > 100 && c.spent > 0).sort((a, b) => b.used_pct - a.used_pct);
+  const near = budgeted.filter((c) => c.used_pct >= 85 && c.used_pct <= 100 && c.spent > 0).sort((a, b) => b.used_pct - a.used_pct);
+  if (over.length > 0) {
+    const c = over[0];
+    items.push({ id: `over-${c.id}`, mood: "worried", text: `Budget ${c.name} sudah lewat ${idr(-c.remaining)}.${over.length > 1 ? ` (+${over.length - 1} kategori lain)` : ""}`, action: { label: "Lihat budget", type: "go", payload: "/management" } });
+  } else if (near.length > 0 && period.days_left > 2) {
+    const c = near[0];
+    items.push({ id: `near-${c.id}`, mood: "worried", text: `Budget ${c.name} sudah terpakai ${Math.round(c.used_pct)}%, sisa ${idr(c.remaining)} untuk ${period.days_left} hari lagi.` });
   }
 
-  // 5. Talangan yang belum lunas
-  const unpaid = transactions.filter((t) => t.is_reimbursed && !t.reimburse_paid_at);
-  if (unpaid.length > 0) {
-    const total = unpaid.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0);
-    const oldest = unpaid.map((t) => parseTxDate(t.transaction_date)).filter(Boolean).sort((a, b) => a - b)[0];
-    const ageDays = oldest ? dayDiff(oldest, now) : 0;
-    items.push({
-      id: "talangan",
-      mood: ageDays >= 14 ? "worried" : "neutral",
-      text: `Ada ${unpaid.length} talangan (${idr(total)}) yang belum lunas${ageDays >= 7 ? `, yang paling lama sudah ${ageDays} hari` : ""}.`,
-      action: { label: "Lihat", type: "go", payload: "/transactions/?filter=unpaid" },
-    });
-  }
-
-  // 6. Periode berikutnya hampir mulai, budgetnya belum ada
-  if (daysLeft <= 3) {
-    const next = new Date(year, month, 1);
-    const nm = next.getMonth() + 1;
-    const ny = next.getFullYear();
-    if (!months.some((m) => m.month === nm && m.year === ny)) {
-      items.push({
-        id: "next-budget",
-        mood: "neutral",
-        text: `${daysLeft === 0 ? "Besok" : `${daysLeft + 1} hari lagi`} periode ${MONTH_NAMES[nm - 1]} dimulai, budgetnya belum dibuat.`,
-        action: { label: "Buat sekarang", type: "copy-month", payload: { year: ny, month: nm, sourceId: activeMonth.id } },
-      });
+  // 5. Kategori naik dibanding bulan lalu (tanggal yang sama)
+  if (stats?.compare && stats.compare.mode === "same") {
+    const prev = stats.compare.by_category || {};
+    const ups = categories
+      .filter((c) => c.type === "expense" && c.spent >= 50000 && prev[c.id] > 0)
+      .map((c) => ({ c, pct: ((c.spent - prev[c.id]) / prev[c.id]) * 100, diff: c.spent - prev[c.id] }))
+      .filter((x) => x.pct >= 30 && x.diff >= 50000)
+      .sort((a, b) => b.diff - a.diff);
+    if (ups[0]) {
+      const { c, pct, diff } = ups[0];
+      items.push({ id: `up-${c.id}`, mood: "worried", text: `${c.name} naik ${Math.round(pct)}% dibanding bulan lalu di tanggal yang sama (+${idr(diff)}).`, action: { label: "Lihat statistik", type: "go", payload: "/statistics" } });
+    } else if (stats.compare.change_pct != null && stats.compare.change_pct <= -15 && totals.expense > 0) {
+      items.push({ id: "down", mood: "amazed", text: `Wah, pengeluaranmu ${Math.round(-stats.compare.change_pct)}% lebih hemat dari bulan lalu di tanggal yang sama! 🎉` });
     }
   }
 
-  // 7. Tabungan
+  // 6. Tagihan
+  const dueBills = bills.filter((b) => b.active && ["overdue", "today", "soon"].includes(b.status));
+  if (dueBills.length > 0) {
+    const b = dueBills.sort((x, y) => x.days_to_due - y.days_to_due)[0];
+    const when = b.status === "overdue" ? `sudah lewat ${-b.days_to_due} hari` : b.status === "today" ? "jatuh tempo hari ini" : `jatuh tempo ${b.days_to_due} hari lagi`;
+    items.push({ id: `bill-${b.id}`, mood: b.status === "soon" ? "neutral" : "worried", text: `Tagihan ${b.name} (${idr(b.amount)}) ${when}.${dueBills.length > 1 ? ` Ada ${dueBills.length - 1} tagihan lain juga.` : ""}`, action: { label: "Buka Tagihan", type: "go", payload: "/bills" } });
+  }
+
+  // 7. Talangan yang belum lunas
+  if (talangan?.open_count > 0) {
+    items.push({ id: "talangan", mood: "neutral", text: `Ada ${talangan.open_count} talangan (${idr(talangan.open_amount)}) di periode ini yang belum lunas.`, action: { label: "Lihat piutang", type: "go", payload: "/debts" } });
+  }
+
+  // 8. Periode berikutnya hampir mulai, budgetnya belum ada
+  if (period.is_current && period.days_left <= 3 && !nextHasBudget && hasBudget) {
+    const nk = nextYm(period.key);
+    items.push({ id: "next-budget", mood: "neutral", text: `${period.days_left <= 1 ? "Besok" : `${period.days_left} hari lagi`} periode ${ymLabel(nk)} dimulai. Mau kusiapkan budgetnya dari bulan ini?`, action: { label: "Siapkan", type: "copy-budget", payload: nk } });
+  }
+
+  // 9. Tabungan
   const reached = savings.find((s) => !s.is_completed && s.progress_percentage >= 100);
-  const near = savings.filter((s) => !s.is_completed && s.progress_percentage >= 75 && s.progress_percentage < 100)
-    .sort((a, b) => b.progress_percentage - a.progress_percentage)[0];
+  const nearGoal = savings.filter((s) => !s.is_completed && s.progress_percentage >= 75 && s.progress_percentage < 100).sort((a, b) => b.progress_percentage - a.progress_percentage)[0];
   if (reached) {
-    items.push({ id: `goal-${reached.id}`, mood: "celebrate", text: `Target "${reached.name}" sudah tercapai! 🎉 Jangan lupa tandai selesai.`, action: { label: "Buka Savings", type: "go", payload: "/savings" } });
-  } else if (near) {
-    items.push({ id: `near-${near.id}`, mood: "amazed", text: `Wah, tabungan "${near.name}" sudah ${Math.round(near.progress_percentage)}%! Sisa ${idr(near.target_amount - near.current_amount)} lagi.` });
+    items.push({ id: `goal-${reached.id}`, mood: "celebrate", text: `Target "${reached.name}" sudah tercapai! 🎉 Jangan lupa tandai selesai.`, action: { label: "Buka Tabungan", type: "go", payload: "/savings" } });
+  } else if (nearGoal) {
+    items.push({ id: `near-goal-${nearGoal.id}`, mood: "amazed", text: `Wah, tabungan "${nearGoal.name}" sudah ${Math.round(nearGoal.progress_percentage)}%! Sisa ${idr(nearGoal.target_amount - nearGoal.current_amount)} lagi.` });
   }
 
-  // 8. Ringkasan 7 hari terakhir
-  const weekAgo = new Date(now);
-  weekAgo.setDate(now.getDate() - 6);
+  // 10. Saran favorit untuk catatan yang sering berulang
+  const known = new Set(templates.map((t) => t.name.toLowerCase()));
+  const repeat = frequent.find((f) => f.n >= 5 && !known.has(String(f.note).toLowerCase()));
+  if (repeat) {
+    items.push({ id: `fav-${repeat.note}`, mood: "neutral", text: `Kamu sudah ${repeat.n}× catat "${repeat.note}" ${idr(repeat.amount)}. Jadikan favorit biar sekali ketuk?`, action: { label: "Jadikan favorit", type: "make-favorite", payload: repeat } });
+  }
+
+  // 11. Ringkasan 7 hari terakhir
+  const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
   const week = expenses.filter((t) => {
     const d = parseTxDate(t.transaction_date);
-    return d && d >= new Date(weekAgo.getFullYear(), weekAgo.getMonth(), weekAgo.getDate()) && d <= now;
+    return d && d >= weekAgo && d <= now;
   });
   if (week.length > 0) {
     const byCat = {};
-    week.forEach((t) => { byCat[t.category_budget_id] = (byCat[t.category_budget_id] || 0) + (parseFloat(t.amount) || 0); });
-    const [topId, topAmt] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
-    const topName = (summary?.detail_kategori || []).find((c) => String(c.id) === String(topId))?.name || "lainnya";
-    const weekTotal = week.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0);
-    items.push({ id: "week", mood: "neutral", text: `7 hari terakhir kamu belanja ${idr(weekTotal)}, paling banyak di ${topName} (${idr(topAmt)}).` });
+    week.forEach((t) => { byCat[t.category_name || "Lainnya"] = (byCat[t.category_name || "Lainnya"] || 0) + (Number(t.amount) || 0); });
+    const [topName, topAmt] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
+    const weekTotal = week.reduce((a, t) => a + (Number(t.amount) || 0), 0);
+    items.push({ id: "week", mood: "neutral", text: `7 hari terakhir kamu keluar ${idr(weekTotal)}, paling banyak di ${topName} (${idr(topAmt)}).` });
   }
 
   items.sort((a, b) => MOOD_PRIORITY[b.mood] - MOOD_PRIORITY[a.mood]);
@@ -233,11 +225,11 @@ function parseDateWord(text, now) {
 }
 
 /**
- * "kopi 25rb kemarin" -> { note, amount, date, type, category_budget_id, is_reimbursed }
+ * "kopi 25rb kemarin" -> { note, amount, date, type, category_id, is_talangan }
  * @param {string} text
- * @param {{ categories: {id:number,name:string}[], history?: {note:string, category_budget_id:number}[], lastCategoryName?: string, now?: Date }} ctx
+ * @param {{ categories: {id:number,name:string,type:string}[], history?: {note:string, category_name:string}[], lastCategoryId?: Record<string, number>, now?: Date }} ctx
  */
-export function parseQuickEntry(text, { categories = [], history = [], lastCategoryName = null, now = new Date() } = {}) {
+export function parseQuickEntry(text, { categories: allCategories = [], history = [], lastCategoryId = {}, now = new Date() } = {}) {
   const src = String(text || "").trim();
   if (!src) return null;
   // Tanggal dulu, supaya angka di "tgl 3" / "2 hari lalu" tidak dianggap nominal
@@ -249,6 +241,7 @@ export function parseQuickEntry(text, { categories = [], history = [], lastCateg
   }
 
   const type = INCOME_WORDS.test(src) ? "income" : "expense";
+  const categories = allCategories.filter((c) => c.type === type && !c.archived);
   // "talangan", "ditalangi", "talangin", atau istilah lama "reimburse"
   const TALANGAN_RE = /\b(reimburse|talangan|talangin|ditalangi|nalangin)\b/i;
   const isReimburse = TALANGAN_RE.test(src);
@@ -294,15 +287,15 @@ export function parseQuickEntry(text, { categories = [], history = [], lastCateg
     }
   }
 
-  // 4. kategori terakhir dipakai
-  if (!category && lastCategoryName) category = byName(lastCategoryName);
+  // 4. kategori terakhir dipakai untuk tipe ini
+  if (!category && lastCategoryId[type]) category = categories.find((c) => c.id === lastCategoryId[type]) || null;
 
   return {
     note: note || (type === "income" ? "Pemasukan" : "Pengeluaran"),
     amount: amount.value,
     date,
     type,
-    is_reimbursed: isReimburse,
-    category_budget_id: category ? String(category.id) : "",
+    is_talangan: type === "expense" && isReimburse,
+    category_id: category ? category.id : null,
   };
 }

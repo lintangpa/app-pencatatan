@@ -1,1372 +1,420 @@
 ﻿"use client";
 
-import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
-import { 
-  Plus, 
-  Search, 
-  Filter, 
-  Pencil, 
-  Trash2, 
-  History, 
-  ArrowUpRight, 
-  ArrowDownLeft, 
-  Loader2,
-  Calendar,
-  Wallet,
-  TrendingDown,
-  TrendingUp,
-  Receipt,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  LayoutGrid,
-  Download,
-  FileText,
-  FileSpreadsheet,
-  ScanLine,
-  PiggyBank,
-  CopyPlus,
-  Info,
-  X,
-  HandCoins
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Plus, Search, Filter, Trash2, History, Loader2, Calendar, Download, FileText, FileSpreadsheet, ScanLine, PiggyBank,
+  X, HandCoins, CheckCircle2, ArrowLeftRight, Wallet,
 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { exportPdf } from "@/lib/exportPdf";
-import { todayLocal, activePeriodMonth } from "@/lib/utils";
 import * as XLSX from "xlsx";
+import { toast } from "sonner";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog } from "@/components/ui/alert-dialog-custom";
-import { ScanReceiptDialog } from "@/components/ScanReceiptDialog";
+import { CategoryIcon } from "@/components/CategoryIcon";
+import { PeriodPicker, UsageBar } from "@/components/PeriodPicker";
+import { useAppData } from "@/components/AppDataProvider";
+import { exportPdf } from "@/lib/exportPdf";
+import { api } from "@/lib/api";
+import { activePeriodMonth, cn } from "@/lib/utils";
+import { formatIDR, formatShort, formatDate, dayLabel, periodLabel, ymdOf } from "@/lib/format";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
-
-const MONTH_NAMES = [
-  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-  "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-];
-
-// Nilai awal saat render pertama (server) — bulan aktif sesuai periode diatur ulang setelah mount
-const currentMonthInit = () => new Date().toISOString().slice(0, 7);
+const PAGE = 60;
 
 export default function TransactionsPage() {
-  const router = useRouter();
+  const { ready, version, notifyChanged, openTxForm, openScan, activeCategories, activeWallets } = useAppData();
+  const [period, setPeriod] = useState("");
+  const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [months, setMonths] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [monthMissing, setMonthMissing] = useState(false);
-  const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
-  const monthPickerRef = useRef(null);
 
-  // Label "Januari 2025" dari YYYY-MM. Ini periode aktif:
-  // menentukan pengeluaran yang tampil & bulan mana yang diisi saat mencatat.
-  const getMonthLabel = (ym) => {
-    const [y, m] = (ym || "").split("-");
-    const idx = parseInt(m, 10) - 1;
-    if (!y || isNaN(idx) || !MONTH_NAMES[idx]) return ym || "-";
-    return `${MONTH_NAMES[idx]} ${y}`;
-  };
-
-
-  // Bulan-bulan budget yang tersedia, diurutkan terbaru dulu untuk dropdown pilihan bulan
-  const sortedMonths = [...months].sort((a, b) => b.year - a.year || b.month - a.month);
-
-  // Tutup dropdown pilihan bulan saat klik di luar
-  useEffect(() => {
-    if (!isMonthPickerOpen) return;
-    const handleClickOutside = (e) => {
-      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target)) {
-        setIsMonthPickerOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isMonthPickerOpen]);
-
-  // Filter & Sort states
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthInit); // YYYY-MM
-  const [searchQuery, setSearchQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [walletFilter, setWalletFilter] = useState("all");
+  const [talanganFilter, setTalanganFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date-desc");
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [filterReimburse, setFilterReimburse] = useState("all");
-  const [dateFrom, setDateFrom] = useState(""); // filter tanggal (YYYY-MM-DD)
+  const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [limit, setLimit] = useState(PAGE);
 
-  // Objek budget bulan yang sedang dipilih (null kalau belum dibuat)
-  const activeMonthObj = months.find(
-    (m) => `${m.year}-${String(m.month).padStart(2, "0")}` === selectedMonth
-  ) || null;
+  const [toDelete, setToDelete] = useState(null);
+  const [settleOpen, setSettleOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  // Summary & Dashboard states
-  const [summary, setSummary] = useState({
-    max_budget: 0,
-    total_expense: 0,
-    sisa_budget: 0,
-    detail_kategori: []
-  });
-
-  // Pagination states
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
-
-  // Dialog states
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingTransaction, setEditingTransaction] = useState(null);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [isBulkDialogOpen, setIsBulkDialogOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState(null);
-  const [isScanOpen, setIsScanOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState(null); // "add" | "scan" dari tombol + di bottom nav
-  const [copyingMonth, setCopyingMonth] = useState(false);
-  const amountInputRef = useRef(null);
-  const fetchSeqRef = useRef(0);
-  const [monthsLoaded, setMonthsLoaded] = useState(false);
-
-  // Download report states
-  const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
-  const [downloading, setDownloading] = useState(null); // null | 'pdf' | 'excel'
-
-  // Form states
-  const [formData, setFormData] = useState({
-    transaction_date: todayLocal(),
-    category_budget_id: "",
-    type: "expense",
-    amount: "",
-    displayAmount: "",
-    note: "",
-    is_reimbursed: false,
-    reimburse_paid: false
-  });
-
-  // Reorder Category state
-  const [categoryOrder, setCategoryOrder] = useState([]);
-
+  // Periode awal & filter dari URL (?filter=unpaid, ?category=ID)
   useEffect(() => {
-    const saved = localStorage.getItem('categoryOrder');
-    if (saved) {
-      try {
-        setCategoryOrder(JSON.parse(saved));
-      } catch (e) {
-        setCategoryOrder([]);
-      }
-    }
+    setPeriod(activePeriodMonth());
+    const params = new URLSearchParams(window.location.search);
+    const f = params.get("filter");
+    if (["talangan", "unpaid", "paid", "none"].includes(f)) setTalanganFilter(f);
+    if (params.get("category")) setCategoryFilter(params.get("category"));
+    if (params.get("wallet")) setWalletFilter(params.get("wallet"));
+    if (params.get("period")) setPeriod(params.get("period"));
+    if (params.toString()) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
-  const parseDateSafe = (dateString) => {
-    if (!dateString) return new Date();
-    if (dateString.includes('T')) return new Date(dateString);
-    return new Date(dateString.replace(/-/g, '/'));
-  };
-
-  const getHeaders = () => ({
-    "Authorization": localStorage.getItem("token"),
-    "Content-Type": "application/json",
-  });
-
-  const fetchMonths = async () => {
-    try {
-      const res = await fetch(`${API_URL}/months`, { headers: getHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setMonths(data);
-        return data;
-      }
-    } catch (err) {
-      console.error("Error fetching months:", err);
-    } finally {
-      setMonthsLoaded(true);
-    }
-    return null;
-  };
-
-  const fetchTransactions = async () => {
-    // Abaikan hasil request lama kalau sudah ada request yang lebih baru (mis. ganti bulan cepat)
-    const seq = ++fetchSeqRef.current;
-    const isStale = () => seq !== fetchSeqRef.current;
+  const fetchData = useCallback(async (ym) => {
+    if (!ym) return;
     setLoading(true);
     try {
-      const [year, month] = selectedMonth.split("-");
-      const monthObj = months.find(m => m.year === parseInt(year) && m.month === parseInt(month));
-
-      if (!monthObj) {
-        setTransactions([]);
-        setSummary({ max_budget: 0, total_expense: 0, sisa_budget: 0, detail_kategori: [] });
-        // Hanya tandai monthMissing kalau daftar bulan sudah termuat (bukan saat loading awal)
-        setMonthMissing(months.length > 0);
-        setLoading(false);
-        return;
-      }
-      setMonthMissing(false);
-
-      // Fetch Transactions
-      const res = await fetch(`${API_URL}/transactions?month_budget_id=${monthObj.id}`, { headers: getHeaders() });
-      const data = await res.json();
-
-      // Fetch Summary/Dashboard
-      const dashRes = await fetch(`${API_URL}/dashboard/${monthObj.id}`, { headers: getHeaders() });
-      const dashData = await dashRes.json();
-      if (isStale()) return;
-      if (res.ok) setTransactions(data);
-      if (dashRes.ok) setSummary(dashData);
-
+      const [s, tx] = await Promise.all([api(`/periods/${ym}`), api(`/transactions?period=${ym}`)]);
+      setSummary(s);
+      setTransactions(tx);
     } catch (err) {
-      if (!isStale()) toast.error("Gagal memuat data");
+      if (err.status !== 401) toast.error(err.message);
     } finally {
-      if (!isStale()) setLoading(false);
+      setLoading(false);
     }
-  };
-
-  const fetchCategories = async () => {
-    const [year, month] = selectedMonth.split("-");
-    const monthObj = months.find(m => m.year === parseInt(year) && m.month === parseInt(month));
-
-    if (monthObj) {
-      try {
-        const res = await fetch(`${API_URL}/months/${monthObj.id}/categories`, { headers: getHeaders() });
-        const data = await res.json();
-        if (res.ok) setCategories(data);
-      } catch (err) {
-        console.error(err);
-      }
-    } else {
-      setCategories([]);
-    }
-  };
-
-  useEffect(() => {
-    // Bulan aktif mengikuti "Tanggal mulai periode" di Setting (mis. mulai tgl 25 -> bulan depan)
-    setSelectedMonth(activePeriodMonth());
-    (async () => {
-      const data = await fetchMonths();
-      void data;
-    })();
   }, []);
 
-  useEffect(() => {
-    fetchTransactions();
-    fetchCategories();
-    setCurrentPage(1); // Reset page on month change
-  }, [selectedMonth, months]);
+  useEffect(() => { if (ready) fetchData(period); }, [ready, period, version, fetchData]);
+  useEffect(() => { setLimit(PAGE); }, [period, search, typeFilter, categoryFilter, walletFilter, talanganFilter, sortBy, dateFrom, dateTo]);
+  useEffect(() => { setDateFrom(""); setDateTo(""); }, [period]);
 
-  // Reset ke halaman 1 setiap filter/search/sort berubah agar tidak terjebak di halaman kosong
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, filterCategory, filterReimburse, sortBy, dateFrom, dateTo]);
-
-  // Reset filter tanggal saat ganti bulan
-  useEffect(() => {
-    setDateFrom("");
-    setDateTo("");
-  }, [selectedMonth]);
-
-  const toRupiah = (value) => {
-    if (!value) return "";
-    const number = value.toString().replace(/\D/g, "");
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(number);
-  };
-
-  const formatIDR = (amount) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(amount || 0);
-  };
-
-  const handleAmountChange = (e) => {
-    const val = e.target.value;
-    const rawValue = val.replace(/\D/g, "");
-    setFormData({ ...formData, amount: rawValue, displayAmount: toRupiah(rawValue) });
-  };
-
-  const handleSaveTransaction = async (e, keepOpen = false) => {
-    e?.preventDefault?.();
-    const [year, month] = selectedMonth.split("-");
-    const monthObj = months.find(m => m.year === parseInt(year) && m.month === parseInt(month));
-
-    if (!monthObj) return toast.error("Bulan budget belum dibuat untuk periode ini. Buat dulu di halaman Management.");
-    if (!formData.category_budget_id) return toast.error("Pilih kategori");
-    if (!formData.transaction_date) return toast.error("Pilih tanggal transaksi");
-
-    const body = {
-      month_budget_id: monthObj.id,
-      category_budget_id: formData.category_budget_id,
-      type: formData.type,
-      amount: parseFloat(formData.amount),
-      transaction_date: formData.transaction_date,
-      note: formData.note,
-      is_reimbursed: formData.is_reimbursed,
-      reimburse_paid: formData.is_reimbursed && formData.reimburse_paid
-    };
-
-    const url = editingTransaction ? `${API_URL}/transactions/${editingTransaction.id}` : `${API_URL}/transactions`;
-    const method = editingTransaction ? "PUT" : "POST";
-
-    setActionLoading(true);
-    try {
-      const res = await fetch(url, { method, headers: getHeaders(), body: JSON.stringify(body) });
-      if (res.ok) {
-        toast.success(editingTransaction ? "Transaksi diperbarui" : "Transaksi berhasil dicatat");
-        fetchTransactions();
-        // Ingat kategori terakhir (berdasarkan nama, karena id kategori berbeda tiap bulan)
-        const catName = categories.find(c => c.id.toString() === formData.category_budget_id)?.name;
-        if (catName) {
-          try { localStorage.setItem("lastCategoryName", catName); } catch {}
-        }
-        if (keepOpen && !editingTransaction) {
-          // Tetap di form: tanggal, tipe, kategori & talangan dipertahankan, nominal & catatan dikosongkan
-          setFormData(f => ({ ...f, amount: "", displayAmount: "", note: "" }));
-          setTimeout(() => amountInputRef.current?.focus(), 50);
-        } else {
-          setIsFormOpen(false);
-          resetForm();
-        }
-      } else {
-        toast.error("Gagal menyimpan transaksi");
-      }
-    } catch (err) {
-      toast.error("Terjadi kesalahan koneksi");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const resetForm = () => {
-    setEditingTransaction(null);
-    setFormData({
-      transaction_date: todayLocal(),
-      category_budget_id: "",
-      type: "expense",
-      amount: "",
-      displayAmount: "",
-      note: "",
-      is_reimbursed: false,
-      reimburse_paid: false
-    });
-  };
-
-  // Saat form tambah dibuka: isi kategori terakhir yang dipakai & fokus ke kolom nominal
-  useEffect(() => {
-    if (!isFormOpen || editingTransaction) return;
-    let lastName = null;
-    try { lastName = localStorage.getItem("lastCategoryName"); } catch {}
-    const last = lastName && categories.find(c => c.name === lastName);
-    if (last) setFormData(f => (f.category_budget_id ? f : { ...f, category_budget_id: last.id.toString() }));
-    const timer = setTimeout(() => amountInputRef.current?.focus(), 150);
-    return () => clearTimeout(timer);
-  }, [isFormOpen]);
-
-  // Tombol "+" di bottom nav: buka form catat / scan nota
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const action = params.get("action");
-    const filterParam = params.get("filter");
-    if (["talangan", "unpaid", "paid", "not_reimbursed"].includes(filterParam)) {
-      setFilterReimburse(filterParam);
-      window.history.replaceState(null, "", window.location.pathname);
-    }
-    if (action === "add" || action === "scan") {
-      setPendingAction(action);
-      window.history.replaceState(null, "", window.location.pathname);
-    }
-    const onQuick = (e) => setPendingAction(e.detail);
-    window.addEventListener("quick-action", onQuick);
-    return () => window.removeEventListener("quick-action", onQuick);
-  }, []);
-
-  useEffect(() => {
-    // Tunggu daftar bulan selesai dimuat, supaya tidak keliru dianggap "budget belum dibuat"
-    if (!pendingAction || loading || !monthsLoaded) return;
-    if (!activeMonthObj) {
-      setPendingAction(null);
-      return toast.error(`Budget ${getMonthLabel(selectedMonth)} belum dibuat.`);
-    }
-    if (pendingAction === "scan") {
-      if (categories.length === 0) return; // tunggu kategori termuat
-      setIsScanOpen(true);
-    } else {
-      resetForm();
-      setIsFormOpen(true);
-    }
-    setPendingAction(null);
-  }, [pendingAction, loading, monthsLoaded, activeMonthObj, categories]);
-
-  // Buat budget bulan terpilih dengan menyalin bulan sebelumnya yang ada
-  const sourceMonthForCopy = [...months]
-    .filter(m => `${m.year}-${String(m.month).padStart(2, "0")}` < selectedMonth)
-    .sort((a, b) => b.year - a.year || b.month - a.month)[0] || null;
-
-  const handleCopyMonth = async () => {
-    if (!sourceMonthForCopy) return;
-    const [year, month] = selectedMonth.split("-");
-    setCopyingMonth(true);
-    try {
-      const res = await fetch(`${API_URL}/months/copy`, {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ month: parseInt(month, 10), year: parseInt(year, 10), source_month_id: sourceMonthForCopy.id }),
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return transactions
+      .filter((t) => {
+        if (q && !`${t.note || ""} ${t.category_name || ""} ${t.wallet_name || ""} ${t.talangan_person || ""}`.toLowerCase().includes(q)) return false;
+        if (typeFilter !== "all" && t.type !== typeFilter) return false;
+        if (categoryFilter !== "all" && String(t.category_id) !== categoryFilter) return false;
+        if (walletFilter !== "all" && String(t.wallet_id) !== walletFilter && String(t.to_wallet_id) !== walletFilter) return false;
+        if (talanganFilter === "talangan" && !t.is_talangan) return false;
+        if (talanganFilter === "unpaid" && !(t.is_talangan && !t.talangan_settled)) return false;
+        if (talanganFilter === "paid" && !(t.is_talangan && t.talangan_settled)) return false;
+        if (talanganFilter === "none" && t.is_talangan) return false;
+        if (dateFrom && t.transaction_date < dateFrom) return false;
+        if (dateTo && t.transaction_date > dateTo) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "amount-desc") return b.amount - a.amount;
+        if (sortBy === "amount-asc") return a.amount - b.amount;
+        const c = a.transaction_date.localeCompare(b.transaction_date) || String(a.created_at).localeCompare(String(b.created_at)) || a.id - b.id;
+        return sortBy === "date-asc" ? c : -c;
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        toast.success(`Budget ${getMonthLabel(selectedMonth)} dibuat (${data.categories ?? 0} kategori)`);
-        await fetchMonths();
-      } else {
-        toast.error(data.message || "Gagal membuat budget");
-      }
-    } catch {
-      toast.error("Terjadi kesalahan koneksi");
-    } finally {
-      setCopyingMonth(false);
+  }, [transactions, search, typeFilter, categoryFilter, walletFilter, talanganFilter, sortBy, dateFrom, dateTo]);
+
+  const shown = filtered.slice(0, limit);
+  const byDate = sortBy.startsWith("date");
+  const groups = useMemo(() => {
+    if (!byDate) return [{ key: "all", items: shown }];
+    const out = [];
+    for (const t of shown) {
+      const last = out[out.length - 1];
+      if (last && last.key === t.transaction_date) last.items.push(t);
+      else out.push({ key: t.transaction_date, items: [t] });
     }
-  };
+    return out;
+  }, [shown, byDate]);
 
-  const openEdit = (t) => {
-    setEditingTransaction(t);
-    const dateObj = parseDateSafe(t.transaction_date);
-    const localDateStr = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
-    setFormData({
-      transaction_date: localDateStr,
-      category_budget_id: t.category_budget_id?.toString() || "",
-      type: t.type,
-      amount: Math.round(t.amount).toString(),
-      displayAmount: toRupiah(Math.round(t.amount).toString()),
-      note: t.note || "",
-      is_reimbursed: !!t.is_reimbursed,
-      reimburse_paid: !!t.reimburse_paid_at
-    });
-    setIsFormOpen(true);
-  };
-
-  const confirmDelete = (t) => {
-    setItemToDelete(t);
-    setIsDeleteDialogOpen(true);
-  };
+  const filtersActive = search || typeFilter !== "all" || categoryFilter !== "all" || walletFilter !== "all" || talanganFilter !== "all" || dateFrom || dateTo;
+  const resetFilters = () => { setSearch(""); setTypeFilter("all"); setCategoryFilter("all"); setWalletFilter("all"); setTalanganFilter("all"); setDateFrom(""); setDateTo(""); setSortBy("date-desc"); };
 
   const handleDelete = async () => {
-    if (!itemToDelete) return;
-    setActionLoading(true);
+    if (!toDelete) return;
+    setBusy(true);
     try {
-      const res = await fetch(`${API_URL}/transactions/${itemToDelete.id}`, { method: "DELETE", headers: getHeaders() });
-      if (res.ok) {
-        toast.success("Transaksi dihapus");
-        fetchTransactions();
-        setIsDeleteDialogOpen(false);
-      } else {
-        toast.error("Gagal menghapus");
-      }
-    } catch (err) {
-      toast.error("Kesalahan koneksi");
-    } finally {
-      setActionLoading(false);
-      setItemToDelete(null);
-    }
+      await api(`/transactions/${toDelete.id}`, { method: "DELETE" });
+      toast.success("Transaksi dihapus");
+      setToDelete(null);
+      notifyChanged();
+    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
   };
 
-  const handleBulkUnreimburse = async () => {
-    const [year, month] = selectedMonth.split("-");
-    const monthObj = months.find(m => m.year === parseInt(year) && m.month === parseInt(month));
-    
-    if (!monthObj) return;
-
-    setActionLoading(true);
+  const handleSettleAll = async () => {
+    setBusy(true);
     try {
-      const res = await fetch(`${API_URL}/transactions/clear-reimburse/${monthObj.id}`, { 
-        method: "PUT", 
-        headers: getHeaders() 
-      });
-      if (res.ok) {
-        toast.success("Semua talangan ditandai lunas");
-        fetchTransactions();
-        setIsBulkDialogOpen(false);
-      } else {
-        toast.error("Gagal memperbarui data");
-      }
-    } catch (err) {
-      toast.error("Kesalahan koneksi");
-    } finally {
-      setActionLoading(false);
-    }
+      const res = await api("/debts/settle-talangan", { method: "POST", body: { period } });
+      toast.success(res.message);
+      setSettleOpen(false);
+      notifyChanged();
+    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
   };
 
-  const getCategoryName = (id) => {
-    return categories.find(c => c.id === id)?.name || "Tanpa Kategori";
-  };
-
-  // DOWNLOAD REPORT (PDF / Excel, mengikuti filter yang tampil)
-  const getDownloadRows = () => allFilteredTransactions.map(t => ({
-    ...t,
-    category_name: getCategoryName(t.category_budget_id)
-  }));
+  const [y, m] = (period || "0-0").split("-");
 
   const handleDownloadPdf = () => {
-    const rows = getDownloadRows();
-    if (rows.length === 0) return toast.error("Tidak ada transaksi untuk diunduh (cek filter)");
-    const [year, month] = selectedMonth.split("-");
-    exportPdf(rows, MONTH_NAMES[parseInt(month, 10) - 1], year, "User");
+    if (filtered.length === 0) return toast.error("Tidak ada transaksi untuk diunduh (cek filter)");
+    exportPdf(filtered, periodLabel(period).split(" ")[0], y, "User");
     toast.success("File PDF berhasil diunduh");
-    setIsDownloadModalOpen(false);
+    setDownloadOpen(false);
   };
 
   const handleDownloadExcel = () => {
-    const rows = getDownloadRows();
-    if (rows.length === 0) return toast.error("Tidak ada transaksi untuk diunduh (cek filter)");
-    setDownloading('excel');
-    try {
-      const txRows = rows.map(t => ({
-        "Tanggal": parseDateSafe(t.transaction_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
-        "Deskripsi": t.note || "-",
-        "Kategori": t.category_name,
-        "Tipe": t.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
-        "Jumlah (Rp)": Number(t.amount) || 0,
-        "Talangan": !t.is_reimbursed ? "Tidak" : (t.reimburse_paid_at ? "Lunas" : "Belum lunas"),
-        "Tabungan": t.is_savings ? "Ya" : "",
-      }));
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), "Transaksi");
-      if (summary.detail_kategori?.length > 0) {
-        const catRows = summary.detail_kategori.map(c => ({
-          "Kategori": c.name,
-          "Budget (Rp)": Number(c.budget_amount) || 0,
-          "Terpakai (Rp)": Number(c.total_spent) || 0,
-          "Ditabung (Rp)": Number(c.total_saved) || 0,
-          "Sisa (Rp)": (Number(c.budget_amount) || 0) - (Number(c.total_spent) || 0) - (Number(c.total_saved) || 0),
-        }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(catRows), "Ringkasan Kategori");
-      }
-      const [year, month] = selectedMonth.split("-");
-      XLSX.writeFile(wb, `Transaksi ${MONTH_NAMES[parseInt(month, 10) - 1]} ${year}.xlsx`);
-      toast.success("File Excel berhasil diunduh");
-      setIsDownloadModalOpen(false);
-    } catch (err) {
-      toast.error("Gagal mengunduh Excel");
-      console.error(err);
-    } finally {
-      setDownloading(null);
+    if (filtered.length === 0) return toast.error("Tidak ada transaksi untuk diunduh (cek filter)");
+    const rows = filtered.map((t) => ({
+      Tanggal: formatDate(t.transaction_date),
+      Deskripsi: t.note || "-",
+      Kategori: t.type === "transfer" ? "Transfer" : t.category_name,
+      Tipe: t.type === "income" ? "Pemasukan" : t.type === "transfer" ? "Transfer" : "Pengeluaran",
+      Dompet: t.type === "transfer" ? `${t.wallet_name} → ${t.to_wallet_name}` : t.wallet_name || "",
+      "Jumlah (Rp)": t.amount,
+      Talangan: !t.is_talangan ? "" : t.talangan_settled ? "Lunas" : "Belum lunas",
+      Tabungan: t.is_savings ? "Ya" : "",
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Transaksi");
+    const cats = (summary?.categories || []).filter((c) => c.type === "expense" && (c.budget_amount > 0 || c.spent > 0 || c.saved > 0));
+    if (cats.length) {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cats.map((c) => ({
+        Kategori: c.name, "Jatah (Rp)": c.budget_amount, "Terpakai (Rp)": c.spent, "Ditabung (Rp)": c.saved, "Sisa (Rp)": c.remaining,
+      }))), "Ringkasan Kategori");
     }
+    XLSX.writeFile(wb, `Transaksi ${periodLabel(period)}.xlsx`);
+    toast.success("File Excel berhasil diunduh");
+    setDownloadOpen(false);
   };
 
-  // Processing Logic
-  const allFilteredTransactions = transactions
-    .filter(t => {
-      const searchLower = (searchQuery || "").toLowerCase();
-      const noteStr = t.note ? String(t.note).toLowerCase() : "";
-      const catName = String(getCategoryName(t.category_budget_id)).toLowerCase();
-
-      const matchSearch = noteStr.includes(searchLower) || catName.includes(searchLower);
-      const matchCategory = filterCategory === "all" || t.category_budget_id?.toString() === filterCategory;
-      const matchReimburse = filterReimburse === "all"
-        || (filterReimburse === "talangan" && t.is_reimbursed)
-        || (filterReimburse === "unpaid" && t.is_reimbursed && !t.reimburse_paid_at)
-        || (filterReimburse === "paid" && t.is_reimbursed && t.reimburse_paid_at)
-        || (filterReimburse === "not_reimbursed" && !t.is_reimbursed);
-      const d = parseDateSafe(t.transaction_date);
-      const dStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const matchDate = (!dateFrom || dStr >= dateFrom) && (!dateTo || dStr <= dateTo);
-      return matchSearch && matchCategory && matchReimburse && matchDate;
-    })
-    .sort((a, b) => {
-      if (sortBy === "date-desc") return parseDateSafe(b.transaction_date) - parseDateSafe(a.transaction_date);
-      if (sortBy === "date-asc") return parseDateSafe(a.transaction_date) - parseDateSafe(b.transaction_date);
-      if (sortBy === "amount-desc") return b.amount - a.amount;
-      if (sortBy === "amount-asc") return a.amount - b.amount;
-      return 0;
-    });
-
-  const totalPages = Math.ceil(allFilteredTransactions.length / itemsPerPage);
-  const processedTransactions = allFilteredTransactions.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
-
-  // Talangan yang belum lunas
-  const isUnpaidReimburse = (t) => t.is_reimbursed && !t.reimburse_paid_at;
-  const totalReimburse = transactions
-    .filter(isUnpaidReimburse)
-    .reduce((acc, t) => acc + (t.type === 'expense' ? parseFloat(t.amount) : -parseFloat(t.amount)), 0);
-  const reimburseCount = transactions.filter(isUnpaidReimburse).length;
-
-  const sortedCategories = [...(summary.detail_kategori || [])].sort((a, b) => {
-    const indexA = categoryOrder.indexOf(a.id);
-    const indexB = categoryOrder.indexOf(b.id);
-    if (indexA === -1 && indexB === -1) return 0;
-    if (indexA === -1) return 1; // Put unknown at the end
-    if (indexB === -1) return -1;
-    return indexA - indexB;
-  });
-
-  const moveCategory = (catId, direction) => {
-    let currentIds = sortedCategories.map(c => c.id);
-    const index = currentIds.indexOf(catId);
-    if (index === -1) return;
-    
-    if (direction === -1 && index > 0) {
-      const temp = currentIds[index - 1];
-      currentIds[index - 1] = currentIds[index];
-      currentIds[index] = temp;
-    } else if (direction === 1 && index < currentIds.length - 1) {
-      const temp = currentIds[index + 1];
-      currentIds[index + 1] = currentIds[index];
-      currentIds[index] = temp;
-    } else {
-      return;
-    }
-
-    setCategoryOrder(currentIds);
-    localStorage.setItem('categoryOrder', JSON.stringify(currentIds));
-    toast.success("Urutan kategori disimpan (lokal)");
-  };
+  const totals = summary?.totals;
+  const expenseCats = (summary?.categories || []).filter((c) => c.type === "expense" && (c.budget_amount > 0 || c.tx_count > 0));
+  const back = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return ymdOf(d); };
 
   return (
-    <div className="max-w-4xl mx-auto p-4 pb-20 text-foreground space-y-6">
-      {/* HEADER SECTION */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <History className="text-primary w-6 h-6" />
-            Transaksi
-          </h1>
-          <p className="text-sm text-muted-foreground">Monitoring arus kas dan budget.</p>
+    <div className="max-w-5xl mx-auto p-4 md:p-8 pb-24 text-foreground space-y-5">
+      {/* HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><History className="text-primary w-6 h-6" /> Transaksi</h1>
+          <p className="text-sm text-muted-foreground">Semua arus uang di periode ini.</p>
         </div>
+        <div className="grid grid-cols-2 sm:flex gap-2">
+          <PeriodPicker value={period} onChange={setPeriod} className="col-span-2 sm:w-auto sm:min-w-56" />
+          <Button variant="outline" onClick={() => setDownloadOpen(true)} className="h-11 rounded-2xl border-primary/20 text-primary font-semibold"><Download className="w-4 h-4 mr-1" /> Unduh</Button>
+          <Button variant="outline" onClick={openScan} className="h-11 rounded-2xl border-primary/20 text-primary font-semibold"><ScanLine className="w-4 h-4 mr-1" /> Scan</Button>
+          <Button onClick={() => openTxForm()} className="col-span-2 sm:col-span-1 h-11 rounded-2xl font-bold shadow-lg shadow-primary/20"><Plus className="w-4 h-4 mr-1" /> Catat</Button>
+        </div>
+      </div>
 
-        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-row sm:items-center sm:w-auto">
-          <div
-            ref={monthPickerRef}
-            className="col-span-2 sm:flex-none sm:min-w-[210px] relative flex items-center bg-card border border-primary/20 h-11 rounded-2xl px-1"
-            title="Bulan periode — menentukan pengeluaran masuk ke bulan mana"
-          >
-            <button
-              type="button"
-              onClick={() => setIsMonthPickerOpen((v) => !v)}
-              aria-expanded={isMonthPickerOpen}
-              aria-haspopup="listbox"
-              className="flex-1 flex items-center justify-center gap-1.5 min-w-0 h-9 px-2 rounded-xl hover:bg-primary/10 transition-colors"
-              title="Ketuk untuk memilih bulan"
-            >
-              <Calendar className="w-4 h-4 text-primary shrink-0" />
-              <span className="text-base font-bold truncate">{getMonthLabel(selectedMonth)}</span>
-              <ChevronRight className={`w-4 h-4 text-primary/60 shrink-0 transition-transform ${isMonthPickerOpen ? "-rotate-90" : "rotate-90"}`} />
-            </button>
-            {isMonthPickerOpen && (
-              <div
-                role="listbox"
-                aria-label="Pilihan bulan"
-                className="absolute top-full mt-2 left-0 right-0 sm:left-auto sm:right-0 sm:w-64 z-[100] bg-card border border-primary/20 rounded-2xl shadow-xl overflow-hidden"
-              >
-                <p className="px-4 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Pilih bulan
-                </p>
-                <div className="max-h-64 overflow-y-auto p-1.5">
-                  {sortedMonths.length > 0 ? (
-                    sortedMonths.map((m) => {
-                      const ym = `${m.year}-${String(m.month).padStart(2, "0")}`;
-                      const active = ym === selectedMonth;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => { setSelectedMonth(ym); setIsMonthPickerOpen(false); }}
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm transition-colors ${
-                            active ? "bg-primary/10 font-bold text-primary" : "hover:bg-primary/5 font-medium"
-                          }`}
-                        >
-                          <span className="truncate">{MONTH_NAMES[m.month - 1]} {m.year}</span>
-                          {active && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <p className="px-3 py-4 text-xs text-muted-foreground text-center">
-                      Belum ada bulan budget. Buat dulu di halaman Management.
-                    </p>
-                  )}
+      {/* RINGKASAN */}
+      {totals && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <SummaryCard label="Dana periode" value={totals.dana} sub={totals.income > 0 ? `termasuk pemasukan ${formatShort(totals.income)}` : summary.period.max_budget > 0 ? "dari budget" : "budget belum diatur"} />
+          <SummaryCard label="Pengeluaran" value={totals.expense} tone="text-rose-500" sub={totals.savings > 0 ? `+ ditabung ${formatShort(totals.savings)} (di luar budget)` : `${totals.tx_count} transaksi`} />
+          <SummaryCard label="Sisa" value={totals.sisa} tone={totals.sisa < 0 ? "text-rose-500" : "text-emerald-500"} sub={totals.per_day_left != null ? `≈ ${formatShort(totals.per_day_left)}/hari` : null} />
+          <button type="button" onClick={() => { setTalanganFilter(talanganFilter === "unpaid" ? "all" : "unpaid"); document.getElementById("daftar")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+            className={cn("text-left rounded-2xl border p-4 transition-colors", talanganFilter === "unpaid" ? "border-sky-500/50 ring-2 ring-sky-500/20 bg-sky-500/5" : "border-primary/10 bg-card/40 hover:border-sky-500/40")}>
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1"><HandCoins className="w-3.5 h-3.5 text-sky-500" /> Talangan belum lunas</p>
+            <p className="text-lg sm:text-xl font-black mt-1 text-sky-600 dark:text-sky-400">{formatIDR(summary.talangan.open_amount)}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">{summary.talangan.open_count > 0 ? `${summary.talangan.open_count} transaksi · ketuk untuk lihat` : "Tidak ada"}</p>
+          </button>
+        </div>
+      )}
+
+      {/* KATEGORI */}
+      {expenseCats.length > 0 && (
+        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 md:mx-0 md:px-0">
+          {expenseCats.map((c) => {
+            const active = categoryFilter === String(c.id);
+            return (
+              <button key={c.id} type="button" onClick={() => setCategoryFilter(active ? "all" : String(c.id))}
+                className={cn("shrink-0 w-[200px] text-left rounded-2xl border p-3 space-y-2 transition-colors", active ? "border-primary ring-2 ring-primary/20 bg-primary/5" : "border-primary/10 bg-card/50 hover:border-primary/30")}>
+                <div className="flex items-center gap-2">
+                  <CategoryIcon icon={c.icon} color={c.color} size="xs" />
+                  <p className="text-sm font-bold truncate flex-1">{c.name}</p>
+                  {c.archived && <span className="text-[9px] font-bold text-muted-foreground">ARSIP</span>}
                 </div>
-              </div>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="font-bold">{formatShort(c.spent)}</span>
+                  <span className={cn("font-semibold", c.budget_amount > 0 && c.remaining < 0 ? "text-rose-500" : "text-muted-foreground")}>
+                    {c.budget_amount > 0 ? (c.remaining < 0 ? `lewat ${formatShort(-c.remaining)}` : `sisa ${formatShort(c.remaining)}`) : "tanpa jatah"}
+                  </span>
+                </div>
+                <UsageBar budget={c.budget_amount} spent={c.spent} saved={c.saved} className="h-1.5" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* FILTER */}
+      <div className="space-y-2">
+        <div className="flex flex-col gap-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input placeholder="Cari catatan, kategori, dompet..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10 bg-card border-primary/20 h-11 rounded-2xl text-base" />
+          </div>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+            <FilterSelect value={typeFilter} onChange={setTypeFilter} icon={ArrowLeftRight} width="sm:w-[150px]" options={[["all", "Semua tipe"], ["expense", "Pengeluaran"], ["income", "Pemasukan"], ["transfer", "Transfer"]]} />
+            <FilterSelect value={categoryFilter} onChange={setCategoryFilter} icon={Filter} width="sm:w-[170px]"
+              options={[["all", "Semua kategori"], ...(summary?.categories || []).filter((c) => c.tx_count > 0 || !c.archived).map((c) => [String(c.id), `${c.name}${c.type === "income" ? " (masuk)" : ""}`])]} />
+            {activeWallets.length > 0 && (
+              <FilterSelect value={walletFilter} onChange={setWalletFilter} icon={Wallet} width="sm:w-[150px]" options={[["all", "Semua dompet"], ...activeWallets.map((w) => [String(w.id), w.name])]} />
             )}
-          </div>
-
-          <Button size="sm" variant="outline" className="col-span-1 sm:w-auto rounded-2xl px-4 h-11 font-semibold border-primary/20 hover:bg-primary/10 text-primary" onClick={() => setIsDownloadModalOpen(true)}>
-            <Download className="w-4 h-4 mr-1" /> Unduh
-          </Button>
-
-          <Button size="sm" variant="outline" className="col-span-1 sm:w-auto rounded-2xl px-4 h-11 font-semibold border-primary/20 hover:bg-primary/10 text-primary" onClick={() => setIsBulkDialogOpen(true)}>
-            <CheckCircle2 className="w-4 h-4 mr-1" /> Tandai Lunas
-          </Button>
-
-          <div className="col-span-2 sm:flex-none grid grid-cols-2 gap-2 sm:flex">
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full sm:w-auto rounded-2xl px-4 h-11 font-semibold border-primary/20 hover:bg-primary/10 text-primary"
-              onClick={() => {
-                if (!activeMonthObj) return toast.error("Bulan budget belum dibuat untuk periode ini. Buat dulu di halaman Management.");
-                if (categories.length === 0) return toast.error("Belum ada kategori di bulan ini. Buat dulu di halaman Management.");
-                setIsScanOpen(true);
-              }}
-            >
-              <ScanLine className="w-4 h-4 mr-1" /> Scan Nota
-            </Button>
-            <Dialog open={isFormOpen} onOpenChange={(val) => { setIsFormOpen(val); if(!val) resetForm(); }}>
-              <DialogTrigger asChild>
-                <Button size="sm" className="w-full sm:w-auto rounded-2xl px-5 h-11 font-semibold shadow-lg shadow-primary/20">
-                  <Plus className="w-4 h-4 mr-1" /> Catat
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="bg-card border-primary/20 text-card-foreground max-h-[90dvh] overflow-y-auto">
-                <DialogHeader>
-                  <DialogTitle>{editingTransaction ? "Edit Transaksi" : "Tambah Transaksi"}</DialogTitle>
-                  <DialogDescription className="text-xs text-muted-foreground">
-                    Masuk ke periode {getMonthLabel(selectedMonth)}.
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleSaveTransaction} className="space-y-4 py-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-muted-foreground">Tanggal</Label>
-                      <Input 
-                        type="date" 
-                        value={formData.transaction_date}
-                        onChange={(e) => setFormData({...formData, transaction_date: e.target.value})}
-                        required
-                        className="bg-muted/50 border-primary/10 h-11 text-base"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-muted-foreground">Tipe</Label>
-                      <Select 
-                        value={formData.type} 
-                        onValueChange={(val) => setFormData({...formData, type: val})}
-                      >
-                        <SelectTrigger className="bg-muted/50 border-primary/10 h-11">
-                          <SelectValue placeholder="Tipe" />
-                        </SelectTrigger>
-                        <SelectContent className="bg-card border-primary/20">
-                          <SelectItem value="expense">Pengeluaran</SelectItem>
-                          <SelectItem value="income">Pemasukan</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  {formData.type === "income" && (
-                    <p className="flex items-start gap-2 text-xs p-3 rounded-xl bg-accent/10 text-accent border border-accent/20">
-                      <Info className="w-4 h-4 shrink-0 mt-px" />
-                      Pemasukan akan menambah budget kategori yang dipilih dan total budget bulan ini.
-                    </p>
-                  )}
-
-                  <div className="space-y-2">
-                    <Label className="text-muted-foreground">Jumlah</Label>
-                    <Input
-                      ref={amountInputRef}
-                      type="text"
-                      inputMode="numeric"
-                      value={formData.displayAmount}
-                      onChange={handleAmountChange}
-                      required
-                      placeholder="Rp0"
-                      className="bg-muted/50 border-primary/10 h-11 text-lg font-bold text-primary text-base"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-muted-foreground">Kategori</Label>
-                    <Select 
-                      value={formData.category_budget_id} 
-                      onValueChange={(val) => setFormData({...formData, category_budget_id: val})}
-                    >
-                      <SelectTrigger className="bg-muted/50 border-primary/10 h-11">
-                        <SelectValue placeholder="Pilih Kategori" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-card border-primary/20">
-                        {categories.map(c => (
-                          <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
-                        ))}
-                        {categories.length === 0 && (
-                          <div className="p-2 text-xs text-muted-foreground italic">Belum ada kategori di bulan ini</div>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-muted-foreground">Catatan / Deskripsi</Label>
-                    <Input 
-                      value={formData.note}
-                      onChange={(e) => setFormData({...formData, note: e.target.value})}
-                      placeholder="misal: Beli makan siang"
-                      className="bg-muted/50 border-primary/10 h-11 text-base"
-                    />
-                  </div>
-
-                  <div className="flex items-center space-x-3 p-3 bg-primary/5 rounded-xl border border-primary/10">
-                    <input 
-                      type="checkbox"
-                      id="is_reimbursed"
-                      checked={formData.is_reimbursed}
-                      onChange={(e) => setFormData({...formData, is_reimbursed: e.target.checked})}
-                      className="w-5 h-5 rounded border-primary/20 text-primary focus:ring-primary/50 bg-transparent"
-                    />
-                    <Label htmlFor="is_reimbursed" className="cursor-pointer font-medium leading-tight">
-                      Talangan
-                      <span className="block text-[11px] font-normal text-muted-foreground">Uang yang kamu talangi dulu</span>
-                    </Label>
-                    {formData.is_reimbursed && (
-                      <label className="ml-auto flex items-center gap-2 text-sm font-medium cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={formData.reimburse_paid}
-                          onChange={(e) => setFormData({...formData, reimburse_paid: e.target.checked})}
-                          className="w-4 h-4 rounded"
-                        />
-                        Sudah lunas
-                      </label>
-                    )}
-                  </div>
-
-                  <DialogFooter className="flex-col sm:flex-row gap-2">
-                    {!editingTransaction && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full sm:flex-1 h-11 font-semibold border-primary/20"
-                        disabled={actionLoading}
-                        onClick={(e) => handleSaveTransaction(e, true)}
-                      >
-                        Simpan & catat lagi
-                      </Button>
-                    )}
-                    <Button type="submit" className="w-full sm:flex-1 h-11 font-bold" disabled={actionLoading}>
-                      {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Simpan Transaksi
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-           </Dialog>
+            <FilterSelect value={talanganFilter} onChange={setTalanganFilter} icon={HandCoins} width="sm:w-[190px]" highlight={talanganFilter !== "all"}
+              options={[["all", "Semua transaksi"], ["talangan", "Semua talangan"], ["unpaid", "Talangan belum lunas"], ["paid", "Talangan lunas"], ["none", "Bukan talangan"]]} />
+            <FilterSelect value={sortBy} onChange={setSortBy} icon={Filter} width="sm:w-[150px]" options={[["date-desc", "Terbaru"], ["date-asc", "Terlama"], ["amount-desc", "Nominal tertinggi"], ["amount-asc", "Nominal terendah"]]} />
           </div>
         </div>
-      </div>
-
-      {/* SUMMARY SECTION */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-         <Card className="bg-card/40 border-primary/10 overflow-hidden relative group">
-            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
-              <Wallet className="w-12 h-12 text-primary" />
-            </div>
-            <CardContent className="p-5">
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Total Budget</p>
-              <h3 className="text-xl font-black mt-1">{formatIDR(summary.max_budget)}</h3>
-            </CardContent>
-         </Card>
-         <Card className="bg-card/40 border-primary/10 overflow-hidden relative group">
-            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
-              <TrendingDown className="w-12 h-12 text-red-500" />
-            </div>
-            <CardContent className="p-5">
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Pengeluaran</p>
-              <h3 className="text-xl font-black mt-1 text-red-400">{formatIDR(summary.total_expense)}</h3>
-              {summary.total_savings > 0 && (
-                <p className="text-[11px] mt-1 text-accent font-semibold">+ Ditabung {formatIDR(summary.total_savings)} (di luar budget)</p>
-              )}
-            </CardContent>
-         </Card>
-         <Card className="bg-card/40 border-primary/10 overflow-hidden relative group">
-            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
-              <TrendingUp className="w-12 h-12 text-green-500" />
-            </div>
-            <CardContent className="p-5">
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Sisa Budget</p>
-              <h3 className={`text-xl font-black mt-1 ${summary.sisa_budget < 0 ? 'text-red-500' : 'text-green-400'}`}>
-                {formatIDR(summary.sisa_budget)}
-              </h3>
-            </CardContent>
-         </Card>
-         <Card
-            role="button"
-            tabIndex={0}
-            title="Lihat talangan yang belum lunas"
-            onClick={() => { setFilterReimburse("unpaid"); document.getElementById("daftar-transaksi")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-            onKeyDown={(e) => { if (e.key === "Enter") setFilterReimburse("unpaid"); }}
-            className={`bg-card/40 overflow-hidden relative group cursor-pointer transition-colors ${filterReimburse === "unpaid" ? "border-blue-500/50 ring-2 ring-blue-500/20" : "border-primary/10 hover:border-blue-500/40"}`}
-          >
-            <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
-              <HandCoins className="w-12 h-12 text-blue-500" />
-            </div>
-            <CardContent className="p-5">
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Talangan Belum Lunas</p>
-              <h3 className="text-xl font-black mt-1 text-blue-500">{formatIDR(totalReimburse)}</h3>
-              <p className="text-[11px] mt-1 text-muted-foreground">{reimburseCount > 0 ? `${reimburseCount} transaksi · ketuk untuk lihat` : "Tidak ada"}</p>
-            </CardContent>
-         </Card>
-      </div>
-
-      {/* CATEGORY SCROLL */}
-      <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-hide snap-x items-stretch" style={{ WebkitOverflowScrolling: 'touch' }}>
-         {sortedCategories.map((cat, idx) => (
-           <div key={cat.id} className="min-w-[220px] snap-start relative group/cat flex-shrink-0 flex">
-             <Card className="bg-primary/5 border-primary/10 w-full flex flex-col">
-               <CardContent className="p-3 flex-1 flex flex-col">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-primary/80 truncate uppercase">{cat.name}</p>
-                    <div className="flex gap-1">
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="h-5 w-5 bg-primary/10 hover:bg-primary/20 text-primary rounded-full p-0 flex items-center justify-center"
-                        onClick={() => moveCategory(cat.id, -1)}
-                        disabled={idx === 0}
-                      >
-                        <ChevronLeft className="w-3 h-3" />
-                      </Button>
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="h-5 w-5 bg-primary/10 hover:bg-primary/20 text-primary rounded-full p-0 flex items-center justify-center"
-                        onClick={() => moveCategory(cat.id, 1)}
-                        disabled={idx === sortedCategories.length - 1}
-                      >
-                        <ChevronRight className="w-3 h-3" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="mt-2 space-y-1 text-[11px]">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Budget:</span>
-                      <span className="font-semibold">{formatIDR(cat.budget_amount)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Terpakai:</span>
-                      <span className="font-semibold text-red-400">{formatIDR(cat.total_spent)}</span>
-                    </div>
-                    {cat.total_saved > 0 && (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Ditabung:</span>
-                        <span className="font-semibold text-accent">{formatIDR(cat.total_saved)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between border-t border-primary/10 pt-1 mt-1">
-                      <span className="text-muted-foreground">Sisa:</span>
-                      {(() => {
-                        // Sisa kategori = budget - terpakai - ditabung
-                        const sisa = cat.budget_amount - cat.total_spent - (cat.total_saved || 0);
-                        return <span className={`font-bold ${sisa < 0 ? "text-red-500" : "text-green-400"}`}>{formatIDR(sisa)}</span>;
-                      })()}
-                    </div>
-                  </div>
-                  <div className="mt-auto pt-2">
-                    <div className="h-1 w-full bg-primary/10 rounded-full overflow-hidden flex">
-                      {(() => {
-                        const base = cat.budget_amount > 0 ? cat.budget_amount : Math.max(cat.total_spent + (cat.total_saved || 0), 1);
-                        const spentPct = Math.min((cat.total_spent / base) * 100, 100);
-                        const savedPct = Math.min(((cat.total_saved || 0) / base) * 100, 100 - spentPct);
-                        return (
-                          <>
-                            <div className="h-full bg-primary" style={{ width: `${spentPct}%` }} />
-                            <div className="h-full bg-accent" style={{ width: `${savedPct}%` }} />
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </div>
-               </CardContent>
-             </Card>
-           </div>
-         ))}
-      </div>
-
-      {/* FILTER & SEARCH BAR */}
-      <div className="flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input 
-            placeholder="Cari transaksi..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10 bg-card border-primary/20 h-11 rounded-2xl text-base"
-          />
-        </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
-          <div className="col-span-1 w-full sm:w-auto">
-            <Select value={filterCategory} onValueChange={setFilterCategory}>
-              <SelectTrigger className="bg-card border-primary/20 h-11 rounded-2xl w-full sm:w-[160px]">
-                 <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                   <LayoutGrid className="w-4 h-4 text-primary shrink-0" />
-                   <SelectValue placeholder="Kategori" className="truncate" />
-                 </div>
-              </SelectTrigger>
-              <SelectContent className="bg-card border-primary/20 z-[100]">
-                <SelectItem value="all">Semua Kategori</SelectItem>
-                {categories.map(c => (
-                  <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-muted-foreground flex items-center gap-1"><Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal:</span>
+          {[{ label: "Hari ini", from: 0, to: 0 }, { label: "Kemarin", from: 1, to: 1 }, { label: "7 hari", from: 6, to: 0 }].map((p) => {
+            const from = back(p.from), to = back(p.to);
+            const active = dateFrom === from && dateTo === to;
+            return (
+              <button key={p.label} type="button" onClick={() => { if (active) { setDateFrom(""); setDateTo(""); } else { setDateFrom(from); setDateTo(to); } }}
+                className={cn("h-8 px-3 rounded-full text-xs font-semibold border transition-colors", active ? "bg-primary text-primary-foreground border-primary" : "border-primary/20 hover:bg-primary/10")}>
+                {p.label}
+              </button>
+            );
+          })}
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <Input type="date" aria-label="Dari tanggal" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className="h-8 flex-1 sm:w-[150px] text-sm bg-card border-primary/20 rounded-xl" />
+            <span className="text-xs text-muted-foreground">s/d</span>
+            <Input type="date" aria-label="Sampai tanggal" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className="h-8 flex-1 sm:w-[150px] text-sm bg-card border-primary/20 rounded-xl" />
           </div>
-
-          <div className="col-span-1 w-full sm:w-auto">
-            <Select value={filterReimburse} onValueChange={setFilterReimburse}>
-              <SelectTrigger className={`bg-card h-11 rounded-2xl w-full sm:w-[210px] ${filterReimburse !== "all" ? "border-blue-500/50" : "border-primary/20"}`}>
-                 <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                   <HandCoins className={`w-4 h-4 shrink-0 ${filterReimburse !== "all" ? "text-blue-500" : "text-primary"}`} />
-                   <SelectValue placeholder="Talangan" className="truncate" />
-                 </div>
-              </SelectTrigger>
-              <SelectContent className="bg-card border-primary/20 z-[100]">
-                <SelectItem value="all">Semua transaksi</SelectItem>
-                <SelectItem value="talangan">Semua talangan</SelectItem>
-                <SelectItem value="unpaid">Talangan belum lunas</SelectItem>
-                <SelectItem value="paid">Talangan lunas</SelectItem>
-                <SelectItem value="not_reimbursed">Bukan talangan</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="col-span-2 sm:col-span-none w-full sm:w-auto">
-            <Select value={sortBy} onValueChange={setSortBy}>
-              <SelectTrigger className="bg-card border-primary/20 h-11 rounded-2xl w-full sm:w-[150px]">
-                 <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                   <Filter className="w-4 h-4 text-primary shrink-0" />
-                   <SelectValue placeholder="Urutkan" className="truncate" />
-                 </div>
-              </SelectTrigger>
-              <SelectContent className="bg-card border-primary/20 z-[100]">
-                <SelectItem value="date-desc">Terbaru</SelectItem>
-                <SelectItem value="date-asc">Terlama</SelectItem>
-                <SelectItem value="amount-desc">Nominal Tertinggi</SelectItem>
-                <SelectItem value="amount-asc">Nominal Terendah</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </div>
-
-      {/* FILTER TANGGAL */}
-      <div className="flex flex-wrap items-center gap-2 -mt-3">
-        <span className="text-xs font-bold text-muted-foreground flex items-center gap-1">
-          <Calendar className="w-3.5 h-3.5 text-primary" /> Tanggal:
-        </span>
-        {[
-          { label: "Hari ini", from: 0, to: 0 },
-          { label: "Kemarin", from: 1, to: 1 },
-          { label: "7 hari", from: 6, to: 0 },
-        ].map((p) => {
-          const back = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-          const from = back(p.from);
-          const to = back(p.to);
-          const active = dateFrom === from && dateTo === to;
-          return (
-            <button
-              key={p.label}
-              type="button"
-              onClick={() => { if (active) { setDateFrom(""); setDateTo(""); } else { setDateFrom(from); setDateTo(to); } }}
-              className={`h-8 px-3 rounded-full text-xs font-semibold border transition-colors ${active ? "bg-primary text-primary-foreground border-primary" : "border-primary/20 hover:bg-primary/10"}`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
-        <div className="flex items-center gap-1.5 w-full sm:w-auto">
-          <Input
-            type="date"
-            aria-label="Dari tanggal"
-            value={dateFrom}
-            max={dateTo || undefined}
-            onChange={(e) => setDateFrom(e.target.value)}
-            className="h-8 flex-1 sm:w-[150px] text-sm bg-card border-primary/20 rounded-xl"
-          />
-          <span className="text-xs text-muted-foreground">s/d</span>
-          <Input
-            type="date"
-            aria-label="Sampai tanggal"
-            value={dateTo}
-            min={dateFrom || undefined}
-            onChange={(e) => setDateTo(e.target.value)}
-            className="h-8 flex-1 sm:w-[150px] text-sm bg-card border-primary/20 rounded-xl"
-          />
-          {(dateFrom || dateTo) && (
-            <button type="button" onClick={() => { setDateFrom(""); setDateTo(""); }} aria-label="Hapus filter tanggal" className="h-8 w-8 shrink-0 rounded-full hover:bg-destructive/10 text-destructive flex items-center justify-center">
-              <X className="w-4 h-4" />
+          {filtersActive && (
+            <button type="button" onClick={resetFilters} className="h-8 px-3 rounded-full text-xs font-semibold text-destructive hover:bg-destructive/10 flex items-center gap-1"><X className="w-3.5 h-3.5" /> Reset filter</button>
+          )}
+          {summary?.talangan.open_count > 0 && (
+            <button type="button" onClick={() => setSettleOpen(true)} className="ml-auto h-8 px-3 rounded-full text-xs font-bold border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Tandai lunas talangan
             </button>
           )}
         </div>
       </div>
 
-      {/* TRANSACTION LIST */}
-      <div id="daftar-transaksi" className="space-y-3 scroll-mt-24">
-        {loading ? (
-          <div className="py-20 flex flex-col items-center gap-3">
-            <Loader2 className="w-10 h-10 text-primary animate-spin" />
-            <p className="text-muted-foreground">Memuat data...</p>
-          </div>
-        ) : processedTransactions.length > 0 ? (
-          processedTransactions.map((t) => (
-            <Card 
-              key={t.id} 
-              className={`group transition-all overflow-hidden rounded-2xl border ${
-                isUnpaidReimburse(t)
-                  ? 'bg-blue-500/5 border-blue-500/30 hover:border-blue-500/50 shadow-sm shadow-blue-500/10'
-                  : t.is_savings
-                    ? 'bg-accent/5 border-accent/25 hover:border-accent/40'
-                    : 'bg-card/40 border-primary/10 hover:border-primary/30'
-              }`}
-            >
-              <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4 min-w-0 flex-1">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 
-                    ${t.is_savings ? 'bg-accent/10 text-accent' : t.type === 'income' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-                    {t.is_savings ? <PiggyBank className="w-6 h-6" /> : t.type === 'income' ? <ArrowDownLeft className="w-6 h-6" /> : <ArrowUpRight className="w-6 h-6" />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-foreground text-base leading-tight break-words">{t.note || "Tanpa Catatan"}</p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
-                      <span className="bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium shrink-0">
-                        {getCategoryName(t.category_budget_id)}
-                      </span>
-                      <span>&bull;</span>
-                      <span className="shrink-0">{parseDateSafe(t.transaction_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between w-full sm:w-auto sm:justify-end gap-4">
-                  <div className="flex flex-col items-center gap-1">
-                    <p className={`font-black text-lg whitespace-nowrap ${t.type === 'income' ? 'text-green-500' : 'text-foreground'}`}>
-                      {t.type === 'income' ? '+' : '-'} {formatIDR(t.amount)}
-                    </p>
-                    {/* badge selebar isinya, teks & ikon rata tengah */}
-                    {t.is_savings ? (
-                      <span className="inline-flex items-center justify-center gap-1 min-w-[96px] text-[10px] leading-none text-accent font-bold bg-accent/10 px-2.5 py-1 rounded-full border border-accent/20">
-                        <PiggyBank className="w-3 h-3 shrink-0" /> TABUNGAN
-                      </span>
-                    ) : null}
-                    {t.is_reimbursed ? (
-                      t.reimburse_paid_at ? (
-                        <span className="inline-flex items-center justify-center gap-1 min-w-[96px] text-[10px] leading-none text-green-600 dark:text-green-400 font-bold bg-green-500/10 px-2.5 py-1 rounded-full border border-green-500/20">
-                          <CheckCircle2 className="w-3 h-3 shrink-0" /> LUNAS
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center justify-center gap-1 min-w-[96px] text-[10px] leading-none text-blue-600 dark:text-blue-400 font-bold bg-blue-500/10 px-2.5 py-1 rounded-full border border-blue-500/20">
-                          <HandCoins className="w-3 h-3 shrink-0" /> BELUM LUNAS
-                        </span>
-                      )
-                    ) : null}
-                  </div>
-                  
-                  <div className="flex gap-1 transition-all">
-                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full hover:bg-primary/10 text-primary" onClick={() => openEdit(t)}>
-                      <Pencil className="w-4 h-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full hover:bg-destructive/10 text-destructive" onClick={() => confirmDelete(t)}>
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))
-        ) : null}
-
-        {processedTransactions.length === 0 && !loading && monthMissing && (
-          <div className="py-16 text-center border-2 border-dashed border-primary/20 rounded-3xl bg-primary/5 flex flex-col items-center gap-3 px-6">
-            <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center">
-              <Calendar className="w-7 h-7 text-primary" />
-            </div>
-            <div className="space-y-1">
-              <p className="font-bold text-foreground">Budget bulan {getMonthLabel(selectedMonth)} belum dibuat</p>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                {sourceMonthForCopy
-                  ? `Salin budget & kategori dari ${getMonthLabel(`${sourceMonthForCopy.year}-${String(sourceMonthForCopy.month).padStart(2, "0")}`)} dengan sekali klik, atau buat manual di Management.`
-                  : "Transaksi tidak bisa dicatat sebelum ada budget bulanan dan kategorinya. Buat dulu di halaman Management."}
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2 mt-2 w-full sm:w-auto">
-              {sourceMonthForCopy && (
-                <Button onClick={handleCopyMonth} disabled={copyingMonth} className="rounded-2xl px-6 h-11 font-bold">
-                  {copyingMonth ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CopyPlus className="w-4 h-4 mr-2" />}
-                  Buat dari {getMonthLabel(`${sourceMonthForCopy.year}-${String(sourceMonthForCopy.month).padStart(2, "0")}`)}
-                </Button>
-              )}
-              <Button
-                variant={sourceMonthForCopy ? "outline" : "default"}
-                onClick={() => router.push('/management')}
-                className={`rounded-2xl px-6 h-11 ${sourceMonthForCopy ? "font-semibold border-primary/20" : "font-bold"}`}
-              >
-                Buat di Management
-              </Button>
-              <Button variant="outline" onClick={() => setSelectedMonth(activePeriodMonth())} className="rounded-2xl px-6 h-11 font-semibold border-primary/20">
-                Kembali ke periode aktif
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {processedTransactions.length === 0 && !loading && !monthMissing && (
-          <div className="py-16 text-center text-muted-foreground border-2 border-dashed border-primary/10 rounded-3xl bg-card/10 flex flex-col items-center gap-3 px-6">
+      {/* DAFTAR */}
+      <div id="daftar" className="space-y-4 scroll-mt-24">
+        {loading && transactions.length === 0 ? (
+          <div className="py-20 flex flex-col items-center gap-3"><Loader2 className="w-10 h-10 text-primary animate-spin" /><p className="text-muted-foreground">Memuat data...</p></div>
+        ) : filtered.length === 0 ? (
+          <div className="py-14 text-center text-muted-foreground border-2 border-dashed border-primary/10 rounded-3xl flex flex-col items-center gap-3 px-6">
             <History className="w-12 h-12 opacity-10" />
-            <div className="space-y-1">
-              <p className="font-bold text-muted-foreground/80">
-                {(searchQuery || filterCategory !== "all" || filterReimburse !== "all" || dateFrom || dateTo)
-                  ? "Tidak cocok dengan filter"
-                  : categories.length === 0
-                    ? "Belum ada kategori di bulan ini"
-                    : "Belum ada transaksi di bulan ini"}
-              </p>
-              <p className="text-xs max-w-sm mx-auto">
-                {(searchQuery || filterCategory !== "all" || filterReimburse !== "all" || dateFrom || dateTo)
-                  ? `Menampilkan 0 dari ${transactions.length} transaksi. Coba longgarkan filter.`
-                  : categories.length === 0
-                    ? "Buat kategori dulu di Management agar transaksi bisa dicatat."
-                    : `Menampilkan 0 dari ${transactions.length} transaksi. Klik "Catat" untuk menambah yang pertama.`}
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2 mt-1">
-              {(searchQuery || filterCategory !== "all" || filterReimburse !== "all" || dateFrom || dateTo) && (
-                <Button variant="outline" onClick={() => { setSearchQuery(""); setFilterCategory("all"); setFilterReimburse("all"); setDateFrom(""); setDateTo(""); setSortBy("date-desc"); setCurrentPage(1); }} className="rounded-2xl px-5 h-10 font-semibold border-primary/20">
-                  Reset filter
-                </Button>
-              )}
-              {categories.length === 0 ? (
-                <Button onClick={() => router.push('/management')} className="rounded-2xl px-5 h-10 font-bold">
-                  Ke Management
-                </Button>
-              ) : (
-                <Button onClick={() => setIsFormOpen(true)} className="rounded-2xl px-5 h-10 font-bold">
-                  <Plus className="w-4 h-4 mr-1" /> Catat transaksi
-                </Button>
-              )}
+            <p className="font-bold text-muted-foreground/80">{filtersActive ? "Tidak ada yang cocok dengan filter" : `Belum ada transaksi di ${periodLabel(period)}`}</p>
+            <p className="text-xs max-w-sm">{filtersActive ? `Menampilkan 0 dari ${transactions.length} transaksi.` : "Catat yang pertama, langsung saja tanpa perlu atur budget dulu."}</p>
+            <div className="flex gap-2">
+              {filtersActive && <Button variant="outline" onClick={resetFilters} className="rounded-2xl h-10 border-primary/20">Reset filter</Button>}
+              <Button onClick={() => openTxForm()} className="rounded-2xl h-10 font-bold"><Plus className="w-4 h-4 mr-1" /> Catat transaksi</Button>
             </div>
           </div>
+        ) : (
+          groups.map((g) => {
+            const dayExpense = g.items.filter((t) => t.type === "expense" && !t.is_savings).reduce((a, t) => a + t.amount, 0);
+            const dayIncome = g.items.filter((t) => t.type === "income").reduce((a, t) => a + t.amount, 0);
+            return (
+              <section key={g.key} className="space-y-1.5">
+                {byDate && (
+                  <div className="flex items-center justify-between px-1 text-xs font-bold text-muted-foreground">
+                    <span>{dayLabel(g.key)}</span>
+                    <span className="flex gap-2">
+                      {dayIncome > 0 && <span className="text-emerald-500">+{formatShort(dayIncome)}</span>}
+                      {dayExpense > 0 && <span>−{formatShort(dayExpense)}</span>}
+                    </span>
+                  </div>
+                )}
+                <Card className="rounded-2xl border-primary/10 bg-card/60 overflow-hidden">
+                  <CardContent className="p-1.5 divide-y divide-primary/5">
+                    {g.items.map((t) => <TxRow key={t.id} t={t} showDate={!byDate} onEdit={() => openTxForm({ tx: t })} onDelete={() => setToDelete(t)} />)}
+                  </CardContent>
+                </Card>
+              </section>
+            );
+          })
         )}
-
-        {/* PAGINATION CONTROLS */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-4 pt-4">
-            <Button
-              variant="outline"
-              size="icon"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage(p => p - 1)}
-              className="rounded-xl border-primary/20"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <span className="text-sm font-bold">
-              Halaman {currentPage} dari {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="icon"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage(p => p + 1)}
-              className="rounded-xl border-primary/20"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </Button>
+        {filtered.length > limit && (
+          <div className="flex justify-center">
+            <Button variant="outline" onClick={() => setLimit((l) => l + PAGE)} className="rounded-2xl border-primary/20">Tampilkan lebih banyak ({filtered.length - limit} lagi)</Button>
           </div>
         )}
       </div>
 
-      {/* DELETE CONFIRMATION */}
-      <AlertDialog 
-        open={isDeleteDialogOpen}
-        onOpenChange={setIsDeleteDialogOpen}
-        title="Hapus Transaksi?"
-        description={
-          itemToDelete
-            ? `"${itemToDelete.note || "Tanpa Catatan"}" sebesar ${formatIDR(itemToDelete.amount)} akan dihapus permanen. Jika transaksi ini terhubung ke tabungan, saldo tabungan terkait akan disesuaikan otomatis.`
-            : "Transaksi akan dihapus secara permanen dari riwayat Anda."
-        }
-        onConfirm={handleDelete}
-        loading={actionLoading}
-      />
+      <AlertDialog open={!!toDelete} onOpenChange={(v) => !v && setToDelete(null)} title="Hapus transaksi?" loading={busy} onConfirm={handleDelete}
+        description={toDelete ? `"${toDelete.note || toDelete.category_name || "Transfer"}" sebesar ${formatIDR(toDelete.amount)} akan dihapus permanen.${toDelete.savings_goal_id ? " Saldo tabungan terkait ikut disesuaikan." : ""}${toDelete.is_talangan ? " Piutang talangannya ikut terhapus." : ""}` : ""} />
 
-      {/* KONFIRMASI TANDAI SEMUA TALANGAN KEMBALI */}
-      <AlertDialog 
-        open={isBulkDialogOpen}
-        onOpenChange={setIsBulkDialogOpen}
-        title="Tandai Semua Talangan Lunas?"
-        description={
-          reimburseCount > 0
-            ? `${reimburseCount} talangan (${formatIDR(totalReimburse)}) akan ditandai "Lunas". Riwayatnya tetap tersimpan. Pastikan uangnya memang sudah kamu terima.`
-            : "Tidak ada talangan yang belum lunas di bulan ini."
-        }
-        onConfirm={handleBulkUnreimburse}
-        loading={actionLoading}
-      />
-
-      {/* SCAN NOTA DIALOG */}
-      <ScanReceiptDialog
-        open={isScanOpen}
-        onOpenChange={setIsScanOpen}
-        categories={categories}
-        monthBudgetId={activeMonthObj?.id}
-        monthLabel={getMonthLabel(selectedMonth)}
-        onSaved={fetchTransactions}
-      />
-
-      {/* DOWNLOAD REPORT DIALOG */}
-      <Dialog open={isDownloadModalOpen} onOpenChange={setIsDownloadModalOpen}>
-        <DialogContent className="bg-card border-primary/20 text-card-foreground max-h-[90dvh] overflow-y-auto">
+      <Dialog open={settleOpen} onOpenChange={setSettleOpen}>
+        <DialogContent className="bg-card border-primary/20 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Download className="w-5 h-5 text-primary" />
-              Download Laporan
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {getMonthLabel(selectedMonth)} — {allFilteredTransactions.length} dari {transactions.length} transaksi (mengikuti filter yang tampil).
-            </DialogDescription>
+            <DialogTitle>Tandai semua talangan lunas?</DialogTitle>
+            <DialogDescription>{summary?.talangan.open_count} talangan ({formatIDR(summary?.talangan.open_amount)}) di {periodLabel(period)} akan ditandai lunas. Pastikan uangnya memang sudah kamu terima. Untuk melunasi satu per satu atau mencatat ke dompet, pakai halaman Utang & Piutang.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-4">
-            <Button
-              variant="outline"
-              onClick={handleDownloadPdf}
-              disabled={downloading !== null || allFilteredTransactions.length === 0}
-              className="h-auto py-4 rounded-2xl border-primary/20 hover:bg-primary/10 flex flex-col items-center gap-1.5"
-            >
-              <FileText className="w-6 h-6 text-red-500" />
-              <span className="font-bold">Download PDF</span>
-              <span className="text-[11px] text-muted-foreground font-normal">E-Statement siap cetak</span>
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => setSettleOpen(false)} disabled={busy}>Batal</Button>
+            <Button onClick={handleSettleAll} disabled={busy} className="font-bold">{busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Ya, tandai lunas</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={downloadOpen} onOpenChange={setDownloadOpen}>
+        <DialogContent className="bg-card border-primary/20">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Download className="w-5 h-5 text-primary" /> Unduh laporan</DialogTitle>
+            <DialogDescription className="text-xs">{periodLabel(period)}: {filtered.length} dari {transactions.length} transaksi (mengikuti filter).</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Button variant="outline" onClick={handleDownloadPdf} disabled={filtered.length === 0} className="h-auto py-4 rounded-2xl border-primary/20 flex flex-col items-center gap-1.5">
+              <FileText className="w-6 h-6 text-red-500" /><span className="font-bold">PDF</span><span className="text-[11px] text-muted-foreground font-normal">E-statement siap cetak</span>
             </Button>
-            <Button
-              variant="outline"
-              onClick={handleDownloadExcel}
-              disabled={downloading !== null || allFilteredTransactions.length === 0}
-              className="h-auto py-4 rounded-2xl border-primary/20 hover:bg-primary/10 flex flex-col items-center gap-1.5"
-            >
-              {downloading === 'excel' ? <Loader2 className="w-6 h-6 animate-spin text-primary" /> : <FileSpreadsheet className="w-6 h-6 text-green-600" />}
-              <span className="font-bold">Download Excel</span>
-              <span className="text-[11px] text-muted-foreground font-normal">Transaksi + ringkasan kategori</span>
+            <Button variant="outline" onClick={handleDownloadExcel} disabled={filtered.length === 0} className="h-auto py-4 rounded-2xl border-primary/20 flex flex-col items-center gap-1.5">
+              <FileSpreadsheet className="w-6 h-6 text-green-600" /><span className="font-bold">Excel</span><span className="text-[11px] text-muted-foreground font-normal">Transaksi + ringkasan kategori</span>
             </Button>
           </div>
         </DialogContent>
       </Dialog>
     </div>
   );
+}
+
+function SummaryCard({ label, value, tone = "", sub }) {
+  return (
+    <div className="rounded-2xl border border-primary/10 bg-card/40 p-4">
+      <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
+      <p className={cn("text-lg sm:text-xl font-black mt-1", tone)}>{formatIDR(value)}</p>
+      {sub && <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+function FilterSelect({ value, onChange, options, icon: Icon, width = "", highlight = false }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className={cn("bg-card h-11 rounded-2xl w-full", width, highlight ? "border-sky-500/50" : "border-primary/20")}>
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <Icon className={cn("w-4 h-4 shrink-0", highlight ? "text-sky-500" : "text-primary")} />
+          <SelectValue className="truncate" />
+        </div>
+      </SelectTrigger>
+      <SelectContent className="bg-card border-primary/20 z-[100]">
+        {options.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function TxRow({ t, showDate, onEdit, onDelete }) {
+  const isTransfer = t.type === "transfer";
+  const sub = isTransfer
+    ? `${t.wallet_name} → ${t.to_wallet_name}`
+    : [t.category_name, t.wallet_name, t.is_talangan && t.talangan_person ? `untuk ${t.talangan_person}` : null, showDate ? formatDate(t.transaction_date, { day: "numeric", month: "short" }) : null].filter(Boolean).join(" · ");
+  return (
+    <div className={cn("flex items-center gap-3 px-2 py-2.5 rounded-xl group", t.is_talangan && !t.talangan_settled && "bg-sky-500/5")}>
+      <button type="button" onClick={onEdit} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+        {isTransfer ? <CategoryIcon icon="wallet" color="blue" size="md" /> : t.is_savings ? <CategoryIcon icon="piggy-bank" color="purple" size="md" /> : <CategoryIcon icon={t.category_icon} color={t.category_color} size="md" />}
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-sm sm:text-base leading-tight break-words">{t.note || (isTransfer ? "Transfer" : t.category_name)}</p>
+          <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 truncate">{sub}</p>
+        </div>
+        <div className="flex flex-col items-end gap-1 shrink-0">
+          <p className={cn("font-black whitespace-nowrap", t.type === "income" ? "text-emerald-500" : isTransfer ? "text-sky-500" : "")}>
+            {t.type === "income" ? "+" : isTransfer ? "" : "−"}{formatIDR(t.amount)}
+          </p>
+          {t.is_savings && <Badge className="text-accent bg-accent/10 border-accent/20"><PiggyBank className="w-3 h-3" /> {t.savings_goal_name ? t.savings_goal_name.toUpperCase() : "TABUNGAN"}</Badge>}
+          {t.is_talangan && (t.talangan_settled
+            ? <Badge className="text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20"><CheckCircle2 className="w-3 h-3" /> LUNAS</Badge>
+            : <Badge className="text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/20"><HandCoins className="w-3 h-3" /> {t.talangan_paid > 0 ? `SISA ${formatShort(t.amount - t.talangan_paid)}` : "BELUM LUNAS"}</Badge>)}
+        </div>
+      </button>
+      <Button variant="ghost" size="icon" aria-label="Hapus" onClick={onDelete} className="h-8 w-8 rounded-full text-destructive/50 hover:text-destructive hover:bg-destructive/10 shrink-0">
+        <Trash2 className="w-4 h-4" />
+      </Button>
+    </div>
+  );
+}
+
+function Badge({ children, className }) {
+  return <span className={cn("inline-flex items-center justify-center gap-1 text-[10px] leading-none font-bold px-2 py-1 rounded-full border max-w-[10rem] truncate", className)}>{children}</span>;
 }

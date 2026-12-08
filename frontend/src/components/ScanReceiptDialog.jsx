@@ -22,18 +22,17 @@ import {
 } from "@/components/ui/select";
 import { parseScan } from "@/lib/scanParser";
 import { todayLocal } from "@/lib/utils";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
+import { api } from "@/lib/api";
 
 const formatIDR = (amount) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount || 0);
 
 let rowSeq = 0;
-const newRow = (name = "", amount = 0, category_budget_id = "") => ({
+const newRow = (name = "", amount = 0, category_id = "") => ({
   id: ++rowSeq,
   name,
   amount: amount ? String(amount) : "",
-  category_budget_id,
+  category_id,
 });
 
 // Perkecil/perbesar foto, ubah ke abu-abu & naikkan kontras agar OCR lebih akurat
@@ -71,7 +70,7 @@ async function preprocessImage(file) {
   return canvas;
 }
 
-export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetId, monthLabel, onSaved }) {
+export function ScanReceiptDialog({ open, onOpenChange, categories: allCategories = [], wallets = [], defaultWalletId = null, onSaved }) {
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
 
@@ -87,6 +86,9 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
   const [store, setStore] = useState(null);
   const [scanKind, setScanKind] = useState("shopping"); // "shopping" | "transfer"
   const [txType, setTxType] = useState("expense");
+  const [walletId, setWalletId] = useState("none");
+  // Kategori permanen sesuai tipe (pengeluaran / pemasukan)
+  const categories = allCategories.filter((c) => c.type === txType && !c.archived);
   const [currency, setCurrency] = useState("IDR");
   const [saving, setSaving] = useState(false);
 
@@ -97,6 +99,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
     setDate(todayLocal());
     setAllCategory("");
     setIsReimbursed(false);
+    setWalletId(defaultWalletId ? String(defaultWalletId) : "none");
     setReceiptTotal(null);
     setStore(null);
     setScanKind("shopping");
@@ -180,46 +183,39 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
 
   const applyCategoryToAll = (val) => {
     setAllCategory(val);
-    setRows((rs) => rs.map((r) => ({ ...r, category_budget_id: val })));
+    setRows((rs) => rs.map((r) => ({ ...r, category_id: val })));
   };
 
   const itemsTotal = rows.reduce((acc, r) => acc + (parseInt(r.amount, 10) || 0), 0);
   const totalMismatch = receiptTotal != null && itemsTotal !== receiptTotal;
 
   const handleSubmit = async () => {
-    if (!monthBudgetId) return toast.error("Bulan budget belum dibuat untuk periode ini.");
     if (!date) return toast.error("Pilih tanggal transaksi");
     if (rows.length === 0) return toast.error("Belum ada item");
-    const invalid = rows.find((r) => !(parseInt(r.amount, 10) > 0) || !r.category_budget_id);
+    const invalid = rows.find((r) => !(parseInt(r.amount, 10) > 0) || !r.category_id);
     if (invalid) return toast.error("Setiap item wajib punya nominal dan kategori");
 
     setSaving(true);
     try {
-      const res = await fetch(`${API_URL}/transactions/bulk`, {
+      const data = await api("/transactions/bulk", {
         method: "POST",
-        headers: { Authorization: localStorage.getItem("token"), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          month_budget_id: monthBudgetId,
+        body: {
           transaction_date: date,
-          is_reimbursed: isReimbursed,
+          is_talangan: txType === "expense" && isReimbursed,
           type: txType,
+          wallet_id: walletId === "none" ? null : Number(walletId),
           items: rows.map((r) => ({
             note: r.name.trim() || "Tanpa Catatan",
             amount: parseInt(r.amount, 10),
-            category_budget_id: r.category_budget_id,
+            category_id: Number(r.category_id),
           })),
-        }),
+        },
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        toast.success(data.message || "Transaksi berhasil dicatat");
-        onSaved?.();
-        onOpenChange(false);
-      } else {
-        toast.error(data.message || "Gagal menyimpan transaksi");
-      }
-    } catch {
-      toast.error("Terjadi kesalahan koneksi");
+      toast.success(data.message || "Transaksi berhasil dicatat");
+      onSaved?.();
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err.message || "Gagal menyimpan transaksi");
     } finally {
       setSaving(false);
     }
@@ -235,7 +231,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
           <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
         ))}
         {categories.length === 0 && (
-          <div className="p-2 text-xs text-muted-foreground italic">Belum ada kategori di bulan ini</div>
+          <div className="p-2 text-xs text-muted-foreground italic">Belum ada kategori {txType === "income" ? "pemasukan" : "pengeluaran"}</div>
         )}
       </SelectContent>
     </Select>
@@ -249,7 +245,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
             <ScanLine className="w-5 h-5 text-primary" /> Scan Nota / Bukti Transfer
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Foto struk belanja atau screenshot bukti transfer m-banking / e-wallet, cek hasilnya, lalu simpan ke periode {monthLabel}.
+            Foto struk belanja atau screenshot bukti transfer m-banking / e-wallet, cek hasilnya, lalu simpan. Periodenya mengikuti tanggal transaksi.
           </DialogDescription>
         </DialogHeader>
 
@@ -318,7 +314,15 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
               </div>
               <div className="space-y-1.5">
                 <Label className="text-muted-foreground text-xs">Tipe</Label>
-                <Select value={txType} onValueChange={setTxType}>
+                <Select
+                  value={txType}
+                  onValueChange={(v) => {
+                    // kategori pemasukan & pengeluaran berbeda -> kosongkan pilihan kategori
+                    setTxType(v);
+                    setAllCategory("");
+                    setRows((rs) => rs.map((r) => ({ ...r, category_id: "" })));
+                  }}
+                >
                   <SelectTrigger className="bg-muted/50 border-primary/10 h-10">
                     <SelectValue />
                   </SelectTrigger>
@@ -328,9 +332,23 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5 col-span-2">
+              <div className="space-y-1.5">
                 <Label className="text-muted-foreground text-xs">Kategori semua item</Label>
                 {categorySelect(allCategory, applyCategoryToAll, "Pilih kategori")}
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs">Dompet</Label>
+                <Select value={walletId} onValueChange={setWalletId}>
+                  <SelectTrigger className="bg-muted/50 border-primary/10 h-10">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-primary/20 z-[100]">
+                    <SelectItem value="none">Tidak dicatat</SelectItem>
+                    {wallets.filter((w) => !w.archived).map((w) => (
+                      <SelectItem key={w.id} value={String(w.id)}>{w.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
@@ -364,7 +382,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
                       placeholder="Rp0"
                       className="bg-background/60 border-primary/10 h-10 font-bold text-primary text-base"
                     />
-                    {categorySelect(r.category_budget_id, (val) => updateRow(r.id, { category_budget_id: val }), "Kategori", "bg-background/60")}
+                    {categorySelect(r.category_id, (val) => updateRow(r.id, { category_id: val }), "Kategori", "bg-background/60")}
                   </div>
                 </div>
               ))}
@@ -373,7 +391,7 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
               </Button>
             </div>
 
-            <div className="flex items-center space-x-3 p-3 bg-primary/5 rounded-xl border border-primary/10">
+            {txType === "expense" && <div className="flex items-center space-x-3 p-3 bg-primary/5 rounded-xl border border-primary/10">
               <input
                 type="checkbox"
                 id="scan_is_reimbursed"
@@ -381,8 +399,8 @@ export function ScanReceiptDialog({ open, onOpenChange, categories, monthBudgetI
                 onChange={(e) => setIsReimbursed(e.target.checked)}
                 className="w-5 h-5 rounded border-primary/20"
               />
-              <Label htmlFor="scan_is_reimbursed" className="cursor-pointer font-medium">Tandai semua sebagai talangan (belum lunas)</Label>
-            </div>
+              <Label htmlFor="scan_is_reimbursed" className="cursor-pointer font-medium">Tandai semua sebagai talangan (masuk Piutang)</Label>
+            </div>}
 
             <div className="p-3 rounded-xl border border-primary/10 space-y-1 text-sm">
               <div className="flex justify-between">

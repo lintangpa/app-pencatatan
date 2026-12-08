@@ -156,3 +156,10 @@ input[type="date"]::-moz-date-picker {
 
 
 }
+/* Sembunyikan scrollbar untuk baris chip yang bisa digeser */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
