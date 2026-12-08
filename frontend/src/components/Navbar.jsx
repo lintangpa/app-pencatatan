@@ -7,6 +7,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { clearPeriodStartCache } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
@@ -53,6 +54,7 @@ export function Navbar() {
       }
     }
     localStorage.removeItem("token");
+    clearPeriodStartCache();
     setIsOpen(false);
     router.push("/login");
   };

@@ -129,6 +129,8 @@ const initDb = async () => {
         }
         // Talangan (kolom lama: is_reimbursed): reimburse_paid_at NULL -> "Belum lunas"; terisi -> "Lunas"
         await addColumnIfNotExist('transactions', 'reimburse_paid_at', "DATETIME NULL");
+        // Tanggal mulai periode budget (1 = bulan kalender, 2-28 = mis. tanggal gajian). NULL = belum pernah diatur.
+        await addColumnIfNotExist('users', 'period_start_day', "TINYINT NULL");
 
 
         console.log('Database tables initialized');
@@ -271,8 +273,38 @@ app.post('/api/users/login', async (req, res) => {
 
         res.json({
             message: "Login berhasil",
-            token: token
+            token: token,
+            period_start_day: user.period_start_day ?? null
         });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Pengaturan milik user (disimpan di DB supaya sama di semua perangkat)
+const normalizeStartDay = (v) => {
+    const n = parseInt(v, 10);
+    return n >= 2 && n <= 28 ? n : 1;
+};
+
+app.get('/api/users/settings', authenticate, async (req, res) => {
+    try {
+        const [rows] = await db.query('SELECT period_start_day FROM users WHERE id = ?', [req.userId]);
+        if (rows.length === 0) return res.status(404).json({ message: "User tidak ditemukan" });
+        res.json({ period_start_day: rows[0].period_start_day ?? null });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/users/settings', authenticate, async (req, res) => {
+    if (req.body.period_start_day === undefined) {
+        return res.status(400).json({ message: "Tidak ada pengaturan yang diubah" });
+    }
+    try {
+        const day = normalizeStartDay(req.body.period_start_day);
+        await db.query('UPDATE users SET period_start_day = ? WHERE id = ?', [day, req.userId]);
+        res.json({ message: "Pengaturan disimpan", period_start_day: day });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

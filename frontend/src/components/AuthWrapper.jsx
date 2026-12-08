@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { isPeriodStartSynced, syncPeriodStartDay } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
@@ -46,6 +47,13 @@ export function AuthWrapper({ children }) {
       router.replace("/login");
     } else if (token && isPublicPage) {
       router.replace("/");
+    } else if (token && !isPeriodStartSynced()) {
+      // Ambil tanggal mulai periode dari server dulu (sekali per tab) supaya halaman langsung
+      // memakai bulan aktif yang benar. Maksimal tunggu 2 detik; selebihnya pakai cache lokal.
+      let done = false;
+      const finish = () => { if (!done) { done = true; setIsChecking(false); } };
+      syncPeriodStartDay(token).catch(() => {}).finally(finish);
+      setTimeout(finish, 2000);
     } else {
       setIsChecking(false);
     }

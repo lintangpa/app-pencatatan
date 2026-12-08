@@ -43,6 +43,57 @@ export function setPeriodStartDay(day) {
   }
 }
 
+// ---- Sinkron dengan server ----
+// Nilainya disimpan di DB (users.period_start_day) supaya sama di semua perangkat;
+// localStorage hanya cache agar getPeriodStartDay() tetap sinkron & cepat.
+const PERIOD_SYNCED_KEY = "periodStartSynced";
+const apiUrl = () => process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
+
+// Dipakai setelah login: nilai dari server menimpa cache lokal (null = belum diatur = tanggal 1)
+export function applyServerPeriodStartDay(day) {
+  setPeriodStartDay(day ?? 1);
+  try { sessionStorage.setItem(PERIOD_SYNCED_KEY, "1"); } catch {}
+}
+
+export function clearPeriodStartCache() {
+  try {
+    localStorage.removeItem(PERIOD_START_KEY);
+    sessionStorage.removeItem(PERIOD_SYNCED_KEY);
+  } catch {}
+}
+
+export const isPeriodStartSynced = () => {
+  try { return sessionStorage.getItem(PERIOD_SYNCED_KEY) === "1"; } catch { return true; }
+};
+
+// Ambil pengaturan dari server (sekali per tab). Bila server belum punya nilai tapi perangkat ini
+// punya pengaturan lama di localStorage, nilai lokal itu diunggah supaya tidak hilang.
+export async function syncPeriodStartDay(token) {
+  const res = await fetch(`${apiUrl()}/users/settings`, { headers: { Authorization: token } });
+  if (!res.ok) return;
+  const data = await res.json();
+  if (data.period_start_day == null) {
+    const local = getPeriodStartDay();
+    if (local !== 1) await savePeriodStartDay(local, token);
+  } else {
+    setPeriodStartDay(data.period_start_day);
+  }
+  try { sessionStorage.setItem(PERIOD_SYNCED_KEY, "1"); } catch {}
+}
+
+// Simpan ke server lalu perbarui cache lokal. Melempar error bila gagal.
+export async function savePeriodStartDay(day, token = localStorage.getItem("token")) {
+  const res = await fetch(`${apiUrl()}/users/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: token },
+    body: JSON.stringify({ period_start_day: parseInt(day, 10) || 1 }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Gagal menyimpan pengaturan");
+  setPeriodStartDay(data.period_start_day);
+  return data.period_start_day;
+}
+
 // Bulan budget yang aktif hari ini (YYYY-MM) sesuai tanggal mulai periode
 export function activePeriodMonth(date = new Date()) {
   const startDay = getPeriodStartDay();

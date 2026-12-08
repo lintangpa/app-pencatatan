@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getPeriodStartDay, setPeriodStartDay, activePeriodMonth } from "@/lib/utils";
+import { getPeriodStartDay, savePeriodStartDay, activePeriodMonth } from "@/lib/utils";
 
 const MONTH_NAMES = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -42,11 +42,17 @@ export default function SettingPage() {
     setActiveYm(activePeriodMonth());
   }, []);
 
-  const handleStartDayChange = (val) => {
+  const handleStartDayChange = async (val) => {
+    const prev = startDay;
     setStartDay(val);
-    setPeriodStartDay(val);
-    setActiveYm(activePeriodMonth());
-    toast.success(val === "1" ? "Periode mengikuti bulan kalender" : `Periode budget dimulai tiap tanggal ${val}`);
+    try {
+      await savePeriodStartDay(val);
+      setActiveYm(activePeriodMonth());
+      toast.success(val === "1" ? "Periode mengikuti bulan kalender" : `Periode budget dimulai tiap tanggal ${val}`);
+    } catch (err) {
+      setStartDay(prev);
+      toast.error(err.message || "Gagal menyimpan pengaturan periode");
+    }
   };
 
   const handleChangePassword = async (e) => {

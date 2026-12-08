@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Eye, EyeOff, User, Lock, Loader2 } from "lucide-react";
 import { AuthShell, authInputClass, authButtonClass } from "@/components/AuthShell";
 import { greeting } from "@/lib/assistant";
+import { applyServerPeriodStartDay } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
@@ -62,6 +63,7 @@ export default function LoginPage() {
 
       if (res.ok) {
         localStorage.setItem("token", data.token);
+        applyServerPeriodStartDay(data.period_start_day);
         router.push("/");
       } else {
         setFailed(true);
