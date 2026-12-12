@@ -23,7 +23,7 @@ export default function WelcomePage() {
       <header className="fixed top-0 inset-x-0 z-50 bg-background/90 backdrop-blur-sm border-b border-primary/10">
         <div className="max-w-6xl mx-auto h-16 px-5 md:px-8 flex items-center justify-between gap-3">
           <Link href="/welcome" className="flex items-center gap-2 font-bold text-xl min-h-11">
-            <img src="/hk.png" alt="" className="w-8 h-8 rounded-lg" />
+            <img src="/app-icon.svg" alt="" className="w-8 h-8" />
             <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">HaloKalin</span>
           </Link>
           <nav aria-label="Bagian halaman" className="hidden md:flex items-center gap-1 text-sm font-semibold">
@@ -236,7 +236,7 @@ export default function WelcomePage() {
 
       <footer className="border-t border-primary/10 pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-6xl mx-auto px-5 md:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-          <span className="flex items-center gap-2"><img src="/hk.png" alt="" className="w-6 h-6 rounded-md" /> © {new Date().getFullYear()} HaloKalin</span>
+          <span className="flex items-center gap-2"><img src="/app-icon.svg" alt="" className="w-6 h-6" /> © {new Date().getFullYear()} HaloKalin</span>
           <nav aria-label="Akun" className="flex gap-1">
             <Link href="/login" className="min-h-11 inline-flex items-center px-3 rounded-full hover:text-foreground">Masuk</Link>
             <Link href="/register" className="min-h-11 inline-flex items-center px-3 rounded-full hover:text-foreground">Daftar</Link>

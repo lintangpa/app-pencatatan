@@ -13,7 +13,7 @@ export const exportPdf = (transactions, monthName, year) => {
   // Header
   // Logo & Brand
   try {
-    doc.addImage('/hk.png', 'PNG', 14, 10, 8, 8, undefined, 'FAST');
+    doc.addImage('/app-icon-192.png', 'PNG', 14, 10, 8, 8, undefined, 'FAST');
   } catch (e) {
     console.error("Failed to load logo", e);
     // Fallback: draw a green square if image fails

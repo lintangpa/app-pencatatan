@@ -9,10 +9,13 @@ const plusJakarta = Plus_Jakarta_Sans({
 export const metadata = {
   title: "HaloKalin",
   description: "Aplikasi pencatatan keuangan pribadi",
+  // Semua ikon dibuat dari public/brand lewat `npm run icons`.
+  // favicon.ico dipasang otomatis oleh Next dari src/app/favicon.ico.
   icons: {
-    icon: "/favicon.ico",
+    icon: [{ url: "/app-icon.svg", type: "image/svg+xml" }],
     apple: "/apple-touch-icon.png",
-  }
+  },
+  manifest: "/site.webmanifest",
 };
 
 import { Navbar } from "@/components/Navbar";

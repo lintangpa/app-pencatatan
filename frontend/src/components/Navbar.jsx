@@ -97,8 +97,8 @@ export function Navbar() {
     <>
       <header className="fixed top-0 w-full z-50 bg-background/95 border-b border-primary/20">
         <div className="flex h-16 items-center justify-between px-4 md:px-8 max-w-6xl mx-auto">
-          <Link href="/" className="flex items-center gap-2 font-bold text-xl min-h-11 shrink-0">
-            <img src="/hk.png" alt="Logo" className="w-8 h-8 rounded-lg object-cover" />
+          <Link href="/" aria-label="HaloKalin, ke beranda" className="flex items-center gap-2 font-bold text-xl min-h-11 shrink-0">
+            <img src="/app-icon.svg" alt="" className="w-8 h-8" />
             <span className="hidden sm:inline bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">HaloKalin</span>
           </Link>
 
@@ -160,7 +160,7 @@ export function Navbar() {
         <SheetContent side="right" className="flex flex-col h-full bg-card/95 border-primary/20 w-[290px]">
           <SheetHeader className="border-b border-primary/10 pb-4">
             <SheetTitle className="text-left flex items-center gap-2">
-              <img src="/hk.png" alt="Logo" className="w-6 h-6 rounded-md object-cover" />
+              <img src="/app-icon.svg" alt="" className="w-6 h-6" />
               HaloKalin
             </SheetTitle>
           </SheetHeader>

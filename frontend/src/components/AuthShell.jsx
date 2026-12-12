@@ -69,7 +69,7 @@ export function AuthShell({
             <div aria-hidden className="absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10" />
             <div aria-hidden className="absolute -left-10 bottom-10 w-40 h-40 rounded-full bg-white/10" />
             <div className="relative flex items-center gap-2 font-black text-xl">
-              <img src="/hk.png" alt="" className="w-9 h-9 rounded-xl object-cover ring-2 ring-white/40" />
+              <img src="/app-icon.svg" alt="" className="w-9 h-9 rounded-[10px] ring-2 ring-white/40" />
               HaloKalin
             </div>
             <div className="relative space-y-6">
