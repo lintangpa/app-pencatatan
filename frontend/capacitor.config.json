@@ -1,0 +1,8 @@
+{
+  "appId": "id.my.lxpx.halokalin",
+  "appName": "HaloKalin",
+  "webDir": "out",
+  "android": {
+    "allowMixedContent": false
+  }
+}
