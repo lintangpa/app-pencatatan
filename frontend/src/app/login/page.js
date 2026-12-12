@@ -4,33 +4,53 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, User, Lock, Loader2 } from "lucide-react";
+import { AuthShell, authInputClass, authButtonClass } from "@/components/AuthShell";
+import { greeting } from "@/lib/assistant";
+import { applyServerPeriodStartDay } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [showUsername, setShowUsername] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [hello, setHello] = useState("Halo");
   const router = useRouter();
 
   useEffect(() => {
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "auto";
-    };
+    setHello(greeting().text);
   }, []);
 
+  // Ekspresi Kalin mengikuti apa yang sedang terjadi di form
+  const mood = loading
+    ? "amazed"
+    : failed
+      ? "worried"
+      : passwordFocused && !showPassword
+        ? "shy" // tutup mata saat password diketik
+        : username
+          ? "happy"
+          : "neutral";
+
+  const bubble = loading
+    ? "Sebentar ya, lagi kucek..."
+    : failed
+      ? "Hmm, username atau password-nya belum cocok."
+      : passwordFocused && !showPassword
+        ? "Tenang, aku nggak ngintip kok 🙈"
+        : `${hello}! Masuk dulu yuk.`;
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setFailed(false);
 
     try {
       const res = await fetch(`${API_URL}/users/login`, {
@@ -43,11 +63,14 @@ export default function LoginPage() {
 
       if (res.ok) {
         localStorage.setItem("token", data.token);
+        applyServerPeriodStartDay(data.period_start_day);
         router.push("/");
       } else {
+        setFailed(true);
         toast.error(data.message || "Login gagal");
       }
     } catch (err) {
+      setFailed(true);
       toast.error("Terjadi kesalahan koneksi ke server");
     } finally {
       setLoading(false);
@@ -55,77 +78,76 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex h-screen w-full items-center justify-center p-4 overflow-hidden fixed inset-0">
-      <Card className="w-full max-w-sm border-primary/20 bg-card/50 backdrop-blur-sm">
-        <CardHeader className="space-y-1">
-          <div className="flex justify-center mb-2">
-            <img src="/hk.png" alt="Logo" className="w-12 h-12 rounded-lg object-cover" />
+    <AuthShell
+      title="Masuk"
+      subtitle="Lanjutkan catatan keuanganmu."
+      mood={mood}
+      bubble={bubble}
+      footer={
+        <>
+          Belum punya akun?{" "}
+          <Link href="/register" className="text-primary-ink hover:underline font-semibold">
+            Daftar di sini
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleLogin} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="username">Username</Label>
+          <div className="relative">
+            <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              id="username"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              placeholder="Masukkan username"
+              value={username}
+              onChange={(e) => { setUsername(e.target.value); setFailed(false); }}
+              required
+              className={authInputClass}
+            />
           </div>
-          <CardTitle className="text-2xl font-bold text-center">Masuk</CardTitle>
-        </CardHeader>
-        <form onSubmit={handleLogin}>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <div className="relative">
-                <Input
-                  id="username"
-                  type={showUsername ? "text" : "password"}
-                  placeholder="Masukkan username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  className="bg-background/50 pr-10 [&::-ms-reveal]:hidden"
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowUsername(!showUsername)}
-                >
-                  {showUsername ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Masukkan password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="bg-background/50 pr-10 [&::-ms-reveal]:hidden"
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-            <p className="text-xs text-center text-muted-foreground">
-              <Link href="/forgot-password" size="xs" className="text-primary hover:underline font-medium">
-                Lupa Password?
-              </Link>
-              </p>
-          </CardContent>
-          <CardFooter className="flex flex-col space-y-4">
-            <Button type="submit" className="w-full font-bold" disabled={loading}>
-              {loading ? "Memproses..." : "Masuk"}
-            </Button>
-            <p className="text-sm text-center text-muted-foreground">
-              Belum punya akun?{" "}
-              <Link href="/register" className="text-primary hover:underline font-medium">
-                Daftar di sini
-              </Link>
-            </p>
-          </CardFooter>
-        </form>
-      </Card>
-    </div>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password">Password</Label>
+            <Link href="/forgot-password" className="text-xs text-primary-ink hover:underline font-medium">
+              Lupa password?
+            </Link>
+          </div>
+          <div className="relative">
+            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              placeholder="Masukkan password"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setFailed(false); }}
+              onFocus={() => setPasswordFocused(true)}
+              onBlur={() => setPasswordFocused(false)}
+              required
+              className={`${authInputClass} pr-11 [&::-ms-reveal]:hidden`}
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setShowPassword(!showPassword)}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        <Button type="submit" disabled={loading} className={authButtonClass}>
+          {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+          {loading ? "Memproses..." : "Masuk"}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }

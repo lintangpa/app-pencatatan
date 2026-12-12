@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HaloKalin</string>
+    <string name="title_activity_main">HaloKalin</string>
+    <string name="package_name">id.my.lxpx.halokalin</string>
+    <string name="custom_url_scheme">id.my.lxpx.halokalin</string>
+</resources>

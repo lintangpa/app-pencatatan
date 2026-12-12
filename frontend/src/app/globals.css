@@ -34,6 +34,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -48,51 +49,61 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0 0 0);
-  --card: oklch(0.98 0 0);
-  --card-foreground: oklch(0 0 0);
-  --popover: oklch(0.98 0 0);
-  --popover-foreground: oklch(0 0 0);
-  --primary: oklch(0.6 0.18 160);
+  --background: oklch(0.99 0.005 300);
+  --foreground: oklch(0.2 0.02 290);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.02 290);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.02 290);
+  /* Hijau = warna utama (uang, aksi utama). L 0.52 supaya teks putih di atasnya & teks hijau di latar terang >= 4.5:1 */
+  --primary: oklch(0.52 0.15 158);
+  /* Hijau untuk teks kecil & link */
+  --primary-ink: oklch(0.48 0.14 158);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.95 0 0);
-  --secondary-foreground: oklch(0 0 0);
-  --muted: oklch(0.95 0 0);
-  --muted-foreground: oklch(0.4 0 0);
-  --accent: oklch(0.95 0 0);
-  --accent-foreground: oklch(0 0 0);
+  --secondary: oklch(0.95 0.02 300);
+  --secondary-foreground: oklch(0.25 0.05 295);
+  --muted: oklch(0.96 0.008 300);
+  --muted-foreground: oklch(0.48 0.02 290);
+  /* Ungu = warna aksen (tabungan, periode aktif, info) */
+  --accent: oklch(0.55 0.2 295);
+  --accent-foreground: oklch(1 0 0);
   --destructive: oklch(0.6 0.2 25);
-  --border: oklch(0.9 0 0);
-  --input: oklch(0.9 0 0);
-  --ring: oklch(0.6 0.18 160);
-  --chart-1: oklch(0.6 0.18 160);
-  --chart-2: oklch(0.5 0.15 160);
-  --chart-3: oklch(0.4 0.12 160);
-  --chart-4: oklch(0.3 0.1 160);
-  --chart-5: oklch(0.2 0.08 160);
+  --border: oklch(0.91 0.015 300);
+  --input: oklch(0.91 0.015 300);
+  --ring: oklch(0.52 0.15 158);
+  --chart-1: oklch(0.6 0.17 158);
+  --chart-2: oklch(0.55 0.2 295);
+  --chart-3: oklch(0.7 0.14 175);
+  --chart-4: oklch(0.68 0.15 310);
+  --chart-5: oklch(0.45 0.12 158);
   --radius: 0.625rem;
 }
 
 .dark {
-  --background: oklch(0 0 0);
-  --foreground: oklch(1 0 0);
-  --card: oklch(0.1 0 0);
-  --card-foreground: oklch(1 0 0);
-  --popover: oklch(0.1 0 0);
-  --popover-foreground: oklch(1 0 0);
-  --primary: oklch(0.6 0.18 160);
-  --primary-foreground: oklch(0 0 0);
-  --secondary: oklch(0.2 0 0);
-  --secondary-foreground: oklch(1 0 0);
-  --muted: oklch(0.2 0 0);
-  --muted-foreground: oklch(0.7 0 0);
-  --accent: oklch(0.2 0 0);
-  --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.6 0.2 25);
-  --border: oklch(0.2 0 0);
-  --input: oklch(0.2 0 0);
-  --ring: oklch(0.6 0.18 160);
+  --background: oklch(0.14 0.02 290);
+  --foreground: oklch(0.97 0.005 300);
+  --card: oklch(0.19 0.025 290);
+  --card-foreground: oklch(0.97 0.005 300);
+  --popover: oklch(0.2 0.03 290);
+  --popover-foreground: oklch(0.97 0.005 300);
+  --primary: oklch(0.72 0.17 158);
+  --primary-foreground: oklch(0.15 0.02 160);
+  --primary-ink: oklch(0.8 0.15 158);
+  --secondary: oklch(0.26 0.04 295);
+  --secondary-foreground: oklch(0.97 0.005 300);
+  --muted: oklch(0.24 0.025 290);
+  --muted-foreground: oklch(0.72 0.02 290);
+  --accent: oklch(0.72 0.16 300);
+  --accent-foreground: oklch(0.15 0.03 295);
+  --destructive: oklch(0.65 0.2 25);
+  --border: oklch(0.3 0.03 290);
+  --input: oklch(0.3 0.03 290);
+  --ring: oklch(0.72 0.17 158);
+  --chart-1: oklch(0.72 0.17 158);
+  --chart-2: oklch(0.72 0.16 300);
+  --chart-3: oklch(0.75 0.13 175);
+  --chart-4: oklch(0.7 0.15 315);
+  --chart-5: oklch(0.55 0.12 158);
 }
 
 @layer base {
@@ -101,6 +112,17 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* Gradasi latar di layer sendiri (tidak ikut di-repaint saat scroll) */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(60rem 30rem at -10% -10%, color-mix(in oklch, var(--primary) 12%, transparent), transparent 70%),
+      radial-gradient(50rem 30rem at 110% 110%, color-mix(in oklch, var(--accent) 14%, transparent), transparent 70%);
   }
   html {
     @apply font-sans;
@@ -137,4 +159,17 @@ input[type="date"]::-moz-date-picker {
 }
 
 
+}
+/* Sembunyikan scrollbar untuk baris chip yang bisa digeser */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Cincin fokus keyboard yang jelas (di luar layer, supaya menang atas outline-none dari komponen) */
+:where(a, button, summary, [role="button"], [role="option"], [role="tab"], [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }

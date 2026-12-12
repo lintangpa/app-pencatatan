@@ -1,88 +1,61 @@
-# Plan Implementasi: Perbaikan Tampilan Export PDF
+# Perencanaan Implementasi (Issue / Task)
 
-## Objektif
-Memperbaiki tampilan export PDF agar lebih profesional dengan tema menyerupai shadcn (dominan hijau), mengubah judul laporan menjadi "E-Statement", dan menyempurnakan tata letak halaman (memisahkan tabel kategori ke halaman baru dan mengatur header tabel panjang).
+Dokumen ini berisi rincian perencanaan (*implementation plan*) untuk 4 fitur/perbaikan pada aplikasi pencatatan keuangan. Silakan ikuti tahapan-tahapan di bawah ini untuk mengimplementasikan solusi.
 
-## Rincian Kebutuhan & Solusi
+## 1. Sinkronisasi Penghapusan Kategori dengan Riwayat Savings
+**Masalah**: Ketika sebuah kategori yang dialokasikan untuk *savings* dihapus, transaksi terkait otomatis terhapus (karena `ON DELETE CASCADE` di database), namun riwayat tabungan (`savings_histories`) tidak ikut terhapus dan saldo tabungan (`current_amount` pada `savings_goals`) tidak berkurang.
 
-### 1. Perubahan Judul dan Tema Warna (Dominan Hijau Shadcn)
-- **File Target:** `frontend/src/lib/exportPdf.js`
-- **Teks Judul:** Ganti tulisan `'Laporan Transaksi Keuangan'` menjadi `'E-Statement'`.
-- **Warna & Tema (Shadcn-like):** 
-  - Ubah warna header tabel (`headStyles.fillColor`) dari biru/gelap menjadi hijau ala shadcn (misal hijau zamrud/emerald `[22, 163, 74]` atau `#16a34a`).
-  - Gunakan `theme: 'grid'` (atau tetap `striped` dengan warna belang sangat terang seperti zinc-50) agar tabel terlihat rapi, kotak-kotak terstruktur, dan modern.
-  - Ubah warna background pada baris *footer* ("Total") menjadi warna abu-abu terang (misal `[244, 244, 245]` atau `#f4f4f5` khas zinc-100 shadcn) agar elegan.
+**Tahapan Implementasi (Backend):**
+1. Buka file `backend/index.js` dan cari endpoint penghapusan kategori: `DELETE /api/categories/:id`.
+2. Sebelum mengeksekusi *query* `DELETE FROM category_budgets`, buat *query* untuk mencari semua `transactions` yang terkait dengan `category_budget_id` tersebut.
+3. Lakukan *loop* (iterasi) pada hasil transaksi yang ditemukan. Untuk setiap transaksi, cek apakah ada data di tabel `savings_histories` dengan `transaction_id` yang cocok.
+4. Jika riwayat tabungan ditemukan, kurangi nominal `current_amount` di tabel `savings_goals` sesuai dengan `amount_added` dari riwayat tersebut.
+5. Hapus baris riwayat tersebut dari `savings_histories`.
+6. Setelah semua transaksi dan *savings* terkait disinkronkan, jalankan eksekusi akhir untuk menghapus kategori: `DELETE FROM category_budgets WHERE id = ?`.
 
-### 2. Memindahkan Ringkasan Kategori ke Halaman Baru
-- **Kondisi Saat Ini:** Tabel kategori diletakkan tepat di bawah tabel transaksi (menggunakan koordinat `doc.lastAutoTable.finalY`).
-- **Kebutuhan:** Ringkasan kategori wajib berada di halaman baru (halaman terpisah) meskipun tabel transaksi utama masih menyisakan ruang kosong.
-- **Solusi:**
-  - Panggil fungsi `doc.addPage();` sebelum mencetak judul ringkasan kategori.
-  - Hapus variabel `finalY` dan atur ulang koordinat `Y` (misalnya `20`) agar posisi judul dan tabel kategori merapat ke bagian atas di halaman baru.
 
-### 3. Konfigurasi Header Tabel (Menghilangkan Pengulangan Header)
-- **Kondisi Saat Ini:** Jika tabel transaksi terlalu panjang dan terpotong ke halaman berikutnya, header tabel ("Tanggal", "Deskripsi", dll) akan tercetak ulang di halaman baru.
-- **Kebutuhan:** Jika tabel kepanjangan, header tabel tidak perlu diulang lagi di halaman baru tersebut.
-- **Solusi:** Tambahkan properti `showHead: 'firstPage'` pada opsi konfigurasi `autoTable`.
+## 2. Fitur Seting Default Bulan Aktif
+**Masalah**: Saat ini bulan aktif selalu mengacu pada bulan/tanggal saat ini (berdasarkan fungsi `new Date()`). Pengguna ingin bisa mengatur "default" bulan aktif (baik untuk Dashboard maupun Transactions).
 
----
+**Tahapan Implementasi (Frontend):**
+1. **Halaman Pengaturan (opsional)**: Buat opsi/dropdown di halaman *Setting* (atau halaman yang relevan) yang memungkinkan pengguna memilih default bulan, lalu simpan datanya ke `localStorage` (contoh: `localStorage.setItem('defaultActiveMonth', '2024-05')`).
+2. **Penyesuaian Transactions**:
+   - Buka `frontend/src/app/transactions/page.js`.
+   - Inisialisasi awal *state* `selectedMonth` biarkan dengan `new Date().toISOString().slice(0, 7)`.
+   - Gunakan hook `useEffect` untuk membaca `localStorage.getItem('defaultActiveMonth')` setelah komponen di-*mount*. Jika nilainya ada, perbarui *state* `selectedMonth`. (*Catatan: Jangan membaca `localStorage` langsung di `useState` untuk menghindari Hydration Error Next.js*).
+3. **Penyesuaian Dashboard**:
+   - Buka `frontend/src/app/page.js`.
+   - Pada fungsi `fetchData`, cari kode di mana nilai `currentMonth` dan `currentYear` di-*hardcode* dari `new Date()`.
+   - Ubah logika tersebut untuk membaca `localStorage.getItem('defaultActiveMonth')` terlebih dahulu. Jika ditemukan, lakukan pemisahan (split) *string* untuk mendapatkan bulan dan tahun aktif. Jika tidak ada, gunakan `new Date()` sebagai _fallback_.
 
-## Langkah-langkah Implementasi Rinci (Step-by-Step Code)
 
-Instruksi teknis untuk modifikasi pada `frontend/src/lib/exportPdf.js`:
+## 3. Proteksi Akses (Redirect ke Login Page)
+**Masalah**: Jika pengguna yang belum *login* mengakses menu/halaman dari URL secara langsung, halaman sempat merender UI (berkedip) sebelum akhirnya diarahkan kembali ke halaman login.
 
-### Step 1: Ubah Judul Dokumen
-Cari baris yang mencetak judul utama:
-```javascript
-doc.text('Laporan Transaksi Keuangan', 14, 22);
-```
-Ubah menjadi:
-```javascript
-doc.text('E-Statement', 14, 22);
-```
+**Tahapan Implementasi (Frontend):**
+1. Buat komponen baru bernama `AuthWrapper.jsx` di dalam folder `components` (atau `lib`).
+2. Di dalam `AuthWrapper`, gunakan hook `usePathname` dari `next/navigation` untuk mendapatkan path URL saat ini.
+3. Gunakan `useEffect` untuk mengecek ketersediaan token di `localStorage` (`localStorage.getItem('token')`).
+4. Jika tidak ada token dan *path* saat ini bukanlah `/login` atau `/register`, arahkan pengguna secara paksa menggunakan `router.push('/login')`.
+5. Selama proses pengecekan belum selesai (misalnya menggunakan *state* `isChecking`), kembalikan tampilan kosong (`return null;`) atau kembalikan komponen `Loading`. Hal ini mencegah render UI yang "berkedip".
+6. Bungkus `{children}` pada `frontend/src/app/layout.js` dengan komponen `AuthWrapper` tersebut.
 
-### Step 2: Modifikasi `autoTable` Pertama (Tabel Transaksi Utama)
-Tambahkan `showHead: 'firstPage'` dan ubah konfigurasi warna menjadi hijau:
-```javascript
-autoTable(doc, {
-  startY: 42,
-  head: [['Tanggal', 'Deskripsi', 'Kategori', 'Debit (Keluar)', 'Credit (Masuk)']],
-  body: tableData,
-  foot: [[
-    // ... data total ...
-  ]],
-  theme: 'grid', // atau 'striped' - gunakan grid untuk kesan lebih rapi ala ui table
-  headStyles: { fillColor: [22, 163, 74], textColor: 255 }, // Warna dominan Hijau (shadcn green-600)
-  footStyles: { fillColor: [244, 244, 245], textColor: 0, fontStyle: 'bold' }, // Abu-abu muda untuk footer
-  showHead: 'firstPage' // Mencegah header berulang di halaman selanjutnya
-});
-```
 
-### Step 3: Memindahkan Tabel Kategori ke Halaman Baru
-Ubah logika bagian `// Category Summary` (sekitar baris 75 ke bawah).
+## 4. Optimasi Ukuran File Cetak PDF
+**Masalah**: Dokumen PDF laporan yang dihasilkan dengan library `jsPDF` memiliki ukuran file (MB) yang terlalu besar dan tidak efisien.
 
-Hapus pengambilan posisi akhir tabel sebelumnya:
-```javascript
-// HAPUS BARIS INI:
-// const finalY = doc.lastAutoTable.finalY || 42;
-```
-
-Ganti bagian pencetakan tabel ringkasan kategori dengan kode berikut:
-```javascript
-// Tambahkan halaman baru secara paksa
-doc.addPage();
-
-doc.setFontSize(14);
-// Set posisi Y fix di bagian atas halaman (misal 20)
-doc.text('Ringkasan Pengeluaran per Kategori', 14, 20);
-
-// Gunakan autoTable untuk tabel kategori di halaman baru
-autoTable(doc, {
-  startY: 25, // Mulai tabel sedikit di bawah judul
-  head: [['Nama Kategori', 'Total Pengeluaran']],
-  body: catData,
-  theme: 'grid',
-  headStyles: { fillColor: [22, 163, 74], textColor: 255 }, // Samakan dengan warna hijau tabel transaksi
-  columnStyles: { 1: { halign: 'right' } }
-});
-```
+**Tahapan Implementasi (Frontend):**
+1. Buka file `frontend/src/lib/exportPdf.js`.
+2. Aktifkan opsi kompresi *stream* bawaan pada `jsPDF`. Ubah inisialisasi dokumen dari `const doc = new jsPDF();` menjadi:
+   ```javascript
+   const doc = new jsPDF({ compress: true });
+   ```
+3. Kompresi gambar logo saat disisipkan ke dalam PDF. Cari baris pemanggilan `doc.addImage(...)` dan tambahkan parameter *alias* `FAST` di ujung argumen. Ubah:
+   ```javascript
+   doc.addImage('/hk.png', 'PNG', 14, 10, 8, 8);
+   ```
+   Menjadi:
+   ```javascript
+   doc.addImage('/hk.png', 'PNG', 14, 10, 8, 8, undefined, 'FAST');
+   ```
+4. Sebagai langkah pencegahan ekstra, perkecil resolusi dan kompres ukuran *file* fisik `/public/hk.png` menjadi sekecil mungkin jika belum dilakukan (menggunakan layanan seperti TinyPNG atau kompresi gambar standar).
